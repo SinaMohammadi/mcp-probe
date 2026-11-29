@@ -13,6 +13,7 @@ export default defineConfig({
     'health/index': 'src/health/index.ts',
     'reporting/index': 'src/reporting/index.ts',
     'configuration/index': 'src/configuration/index.ts',
+    'project/index': 'src/project/index.ts',
     'cli/index': 'src/cli/index.ts',
   },
   format: ['esm'],

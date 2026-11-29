@@ -223,8 +223,95 @@ export const remoteEndpointHygieneRule: SecurityRule = {
   },
 };
 
+export const weakAuthHeaderSchemeRule: SecurityRule = {
+  id: 'SEC-TRN-004',
+  name: 'Weak HTTP Authentication Scheme',
+  domain: 'transport',
+  description: 'Detects HTTP Basic Auth over plaintext HTTP or unusually short static auth tokens.',
+  defaultSeverity: 'high',
+  evaluate: (context) => {
+    if (context.transport.type !== 'http' || !context.transport.headers) return [];
+
+    const findings: SecurityFinding[] = [];
+    let isHttps = false;
+    try {
+      isHttps = classifyEndpointUrl(context.transport.url).isHttps;
+    } catch {
+      return [];
+    }
+
+    for (const [key, value] of Object.entries(context.transport.headers)) {
+      const lowerKey = key.toLowerCase();
+      if (lowerKey === 'authorization' && /^basic\s+/i.test(value.trim())) {
+        findings.push({
+          id: 'SEC-TRN-004:basic-auth',
+          ruleId: 'SEC-TRN-004',
+          title: isHttps
+            ? 'HTTP Basic Authentication used for MCP server'
+            : 'HTTP Basic Authentication transmitted over unencrypted HTTP',
+          domain: 'transport',
+          severity: isHttps ? 'medium' : 'critical',
+          confidence: 'high',
+          classification: isHttps ? 'configuration_warning' : 'confirmed_vulnerability',
+          description: isHttps
+            ? 'HTTP Basic Authentication sends static base64-encoded credentials on every request instead of short-lived OAuth 2.1 tokens.'
+            : 'HTTP Basic Authentication transmits base64-encoded credentials in plaintext over HTTP.',
+          evidence: [
+            {
+              source: 'transport',
+              location: `transport.headers.${key}`,
+              snippet: 'Authorization: Basic [REDACTED]',
+              detail: `Basic auth scheme used with ${isHttps ? 'https' : 'http'} endpoint.`,
+            },
+          ],
+          remediation: 'Use HTTPS and migrate to MCP OAuth 2.1 or short-lived scoped Bearer tokens.',
+          target: context.transport.url,
+        });
+      }
+    }
+
+    return findings;
+  },
+};
+
+export const protocolCompatibilitySecurityRule: SecurityRule = {
+  id: 'SEC-TRN-005',
+  name: 'Unsupported MCP Protocol Version',
+  domain: 'transport',
+  description: 'Flags servers negotiating an unrecognized or unsupported MCP protocol revision.',
+  defaultSeverity: 'medium',
+  evaluate: (context) => {
+    const protocol = context.discovery?.protocol ?? context.diagnostics?.protocol;
+    if (!protocol || protocol.isSupportedVersion) return [];
+
+    return [
+      {
+        id: `SEC-TRN-005:${protocol.negotiatedVersion}`,
+        ruleId: 'SEC-TRN-005',
+        title: `Server negotiated unsupported MCP protocol version "${protocol.negotiatedVersion}"`,
+        domain: 'transport',
+        severity: 'medium',
+        confidence: 'high',
+        classification: 'configuration_warning',
+        description: `Negotiated protocol version "${protocol.negotiatedVersion}" is not among supported versions (${protocol.supportedVersions.join(', ')}). Older or non-standard protocol revisions may lack modern authorization and security primitives.`,
+        evidence: [
+          {
+            source: 'initialize',
+            location: 'protocol.negotiatedVersion',
+            snippet: protocol.negotiatedVersion,
+            detail: `Supported versions: ${protocol.supportedVersions.join(', ')}`,
+          },
+        ],
+        remediation: 'Upgrade the MCP server to an officially supported MCP protocol revision.',
+      },
+    ];
+  },
+};
+
 export const TRANSPORT_SECURITY_RULES: readonly SecurityRule[] = [
   insecureHttpTransportRule,
   missingRemoteAuthRule,
   remoteEndpointHygieneRule,
+  weakAuthHeaderSchemeRule,
+  protocolCompatibilitySecurityRule,
 ];

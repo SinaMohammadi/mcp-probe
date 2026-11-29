@@ -7,35 +7,71 @@ export const SecuritySeveritySchema = z.enum(['critical', 'high', 'medium', 'low
 
 export const ServerConfigSchema = z
   .object({
-    transport: z.enum(['stdio', 'http']),
+    transport: z.enum(['stdio', 'http', 'in-memory']),
     command: z.string().min(1).optional(),
     args: z.array(z.string()).optional(),
     env: z.record(z.string(), z.string()).optional(),
     cwd: z.string().min(1).optional(),
     startupTimeoutMs: z.number().int().positive().max(300_000).optional(),
     inheritEnv: z.boolean().optional(),
-    url: z.string().url().optional(),
+    url: z.url().optional(),
     headers: z.record(z.string(), z.string()).optional(),
     allowLocalhost: z.boolean().optional(),
     allowPrivateNetwork: z.boolean().optional(),
     allowInsecureHttp: z.boolean().optional(),
+    modulePath: z.string().min(1).optional(),
+    exportName: z.string().min(1).optional(),
+    label: z.string().min(1).optional(),
   })
   .superRefine((data, ctx) => {
     if (data.transport === 'stdio' && !data.command) {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: 'custom',
         path: ['command'],
         message: 'STDIO transport requires a "command" executable.',
       });
     }
     if (data.transport === 'http' && !data.url) {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: 'custom',
         path: ['url'],
         message: 'HTTP transport requires a "url" endpoint.',
       });
     }
+    if (data.transport === 'in-memory' && !data.modulePath) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['modulePath'],
+        message: 'In-memory config transport requires a "modulePath" to load locally.',
+      });
+    }
   });
+
+export const McpClientServerEntrySchema = z
+  .object({
+    command: z.string().min(1).optional(),
+    args: z.array(z.string()).optional(),
+    env: z.record(z.string(), z.string()).optional(),
+    cwd: z.string().min(1).optional(),
+    url: z.url().optional(),
+    headers: z.record(z.string(), z.string()).optional(),
+  })
+  .superRefine((data, ctx) => {
+    if (!data.command && !data.url) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['command'],
+        message: 'Each mcpServers entry must define either "command" (stdio) or "url" (http).',
+      });
+    }
+  });
+
+export const McpClientConfigSchema = z.object({
+  mcpServers: z.record(z.string(), McpClientServerEntrySchema),
+});
+
+export type McpClientServerEntry = z.infer<typeof McpClientServerEntrySchema>;
+export type McpClientConfig = z.infer<typeof McpClientConfigSchema>;
 
 export const InspectionConfigSchema = z
   .object({
@@ -166,6 +202,19 @@ export const validateTestSuiteConfig = (
   return parsed.data;
 };
 
+export const validateMcpClientConfig = (input: unknown): McpClientConfig => {
+  const parsed = McpClientConfigSchema.safeParse(input);
+  if (!parsed.success) {
+    const formatted = parsed.error.issues
+      .map((issue) => `${issue.path.join('.') || '<root>'}: ${issue.message}`)
+      .join('; ');
+    throw new ConfigurationError(`Invalid MCP client config (mcpServers): ${formatted}`, {
+      issues: parsed.error.issues,
+    });
+  }
+  return parsed.data;
+};
+
 export const serverConfigToTransport = (
   server: MCPProbeConfig['server'],
   defaultTimeoutMs?: number,
@@ -186,6 +235,18 @@ export const serverConfigToTransport = (
     };
   }
 
+  if (server.transport === 'in-memory') {
+    if (!server.modulePath) {
+      throw new ConfigurationError('In-memory transport requires a "modulePath" field.');
+    }
+    return {
+      type: 'in-memory',
+      modulePath: server.modulePath,
+      exportName: server.exportName,
+      label: server.label,
+    };
+  }
+
   if (!server.url) {
     throw new ConfigurationError('HTTP transport requires a "url" field.');
   }
@@ -198,5 +259,37 @@ export const serverConfigToTransport = (
     allowLocalhost: server.allowLocalhost ?? true,
     allowPrivateNetwork: server.allowPrivateNetwork ?? false,
     allowInsecureHttp: server.allowInsecureHttp ?? true,
+  };
+};
+
+export const mcpClientEntryToTransport = (
+  entry: McpClientServerEntry,
+  defaultTimeoutMs?: number,
+): TransportConfig => {
+  if (entry.command) {
+    return {
+      type: 'stdio',
+      command: entry.command,
+      args: entry.args ?? [],
+      env: entry.env,
+      cwd: entry.cwd,
+      startupTimeoutMs: defaultTimeoutMs ?? 15_000,
+      inheritEnv: false,
+      stderr: 'pipe',
+    };
+  }
+
+  if (!entry.url) {
+    throw new ConfigurationError('MCP client server entry requires either "command" or "url".');
+  }
+
+  return {
+    type: 'http',
+    url: entry.url,
+    headers: entry.headers,
+    timeoutMs: defaultTimeoutMs ?? 15_000,
+    allowLocalhost: true,
+    allowPrivateNetwork: false,
+    allowInsecureHttp: true,
   };
 };

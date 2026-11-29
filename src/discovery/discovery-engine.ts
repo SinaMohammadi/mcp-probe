@@ -65,8 +65,9 @@ const normalizeTools = (rawTools: Tool[]): {
 
   let invalidCount = 0;
   const items: ToolInventoryItem[] = rawTools.map((raw) => {
+    const rawRecord = raw as unknown as Record<string, unknown>;
     const issues: string[] = [];
-    const name = typeof raw.name === 'string' ? raw.name.trim() : '';
+    const name = typeof rawRecord.name === 'string' ? rawRecord.name.trim() : '';
 
     if (!name) {
       issues.push('Tool is missing a valid non-empty "name".');
@@ -76,10 +77,11 @@ const normalizeTools = (rawTools: Tool[]): {
       issues.push('Tool is missing a "description".');
     }
 
+    const rawSchema = rawRecord.inputSchema;
     const hasValidInputSchema =
-      typeof raw.inputSchema === 'object' &&
-      raw.inputSchema !== null &&
-      !Array.isArray(raw.inputSchema);
+      typeof rawSchema === 'object' &&
+      rawSchema !== null &&
+      !Array.isArray(rawSchema);
 
     if (!hasValidInputSchema) {
       issues.push('Tool is missing a valid object "inputSchema".');
@@ -95,16 +97,17 @@ const normalizeTools = (rawTools: Tool[]): {
     }
 
     const inputSchemaRecord = hasValidInputSchema
-      ? (raw.inputSchema as unknown as Record<string, unknown>)
+      ? (rawSchema as Record<string, unknown>)
       : {};
 
+    const rawOutputSchema = rawRecord.outputSchema;
     const outputSchemaRecord =
-      raw.outputSchema && typeof raw.outputSchema === 'object' && !Array.isArray(raw.outputSchema)
-        ? (raw.outputSchema as unknown as Record<string, unknown>)
+      typeof rawOutputSchema === 'object' && rawOutputSchema !== null && !Array.isArray(rawOutputSchema)
+        ? (rawOutputSchema as Record<string, unknown>)
         : undefined;
 
     return {
-      name: raw.name ?? '',
+      name: typeof rawRecord.name === 'string' ? rawRecord.name : '',
       title: raw.title,
       description: raw.description,
       inputSchema: inputSchemaRecord,

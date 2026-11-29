@@ -85,7 +85,7 @@ export const createHealthyServer = (): Server => {
 
   server.setRequestHandler(CallToolRequestSchema, async (request) => {
     const { name, arguments: args } = request.params;
-    const input = (args ?? {}) as Record<string, unknown>;
+    const input = args ?? {};
 
     if (name === 'get_weather') {
       const city = typeof input.city === 'string' ? input.city : '';
@@ -203,7 +203,9 @@ export const startHealthyHttpServer = async (
   });
 
   await new Promise<void>((resolve) => {
-    httpServer.listen(port, '127.0.0.1', () => resolve());
+    httpServer.listen(port, '127.0.0.1', () => {
+      resolve();
+    });
   });
 
   const address = httpServer.address();
@@ -212,7 +214,13 @@ export const startHealthyHttpServer = async (
     url: `http://127.0.0.1:${actualPort}/mcp`,
     close: () =>
       new Promise<void>((resolve, reject) => {
-        httpServer.close((err) => (err ? reject(err) : resolve()));
+        httpServer.close((err) => {
+          if (err) {
+            reject(err);
+          } else {
+            resolve();
+          }
+        });
       }),
   };
 };

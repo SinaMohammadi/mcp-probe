@@ -2,6 +2,7 @@ import type { SecuritySeverity } from '../types/config.js';
 import type { ProbeReport } from '../types/report.js';
 import type { SecurityFinding } from '../types/security.js';
 import { PACKAGE_NAME, PACKAGE_VERSION } from '../utils/version.js';
+import { sanitizeReport } from './sanitize.js';
 
 type SarifLevel = 'error' | 'warning' | 'note';
 
@@ -76,7 +77,8 @@ export interface SarifLog {
   }>;
 }
 
-export const buildSarifLog = (report: ProbeReport): SarifLog => {
+export const buildSarifLog = (rawReport: ProbeReport): SarifLog => {
+  const report = sanitizeReport(rawReport);
   const findings = report.security?.findings ?? [];
   const rulesMap = new Map<string, SecurityFinding>();
   for (const finding of findings) {

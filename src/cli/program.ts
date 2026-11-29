@@ -1,14 +1,18 @@
 import { Command } from 'commander';
 import { loadTestSuiteFile } from '../configuration/loader.js';
 import { MCPProbe } from '../probe.js';
+import { LocalProjectScanner, scaffoldProjectConfig } from '../project/project-scanner.js';
 import { generateRecommendations } from '../reporting/recommendations.js';
 import { ReportGenerator } from '../reporting/report-generator.js';
+import { SecurityAuditor } from '../security/security-auditor.js';
 import type { ProbeReport } from '../types/report.js';
 import {
   ConfigurationError,
+  MCPProbeError,
   SecurityPolicyError,
   getErrorMessage,
 } from '../utils/errors.js';
+import { redactTextSecrets } from '../utils/redact.js';
 import { PACKAGE_NAME, PACKAGE_VERSION } from '../utils/version.js';
 import {
   EXIT_CODES,
@@ -45,10 +49,15 @@ const emitReport = async (
 };
 
 const handleCliError = (error: unknown, verbose = false): number => {
-  const message = getErrorMessage(error);
+  const message = redactTextSecrets(getErrorMessage(error));
   writeStderr(`Error: ${message}`);
-  if (verbose && error instanceof Error && error.stack) {
-    writeStderr(error.stack);
+  if (verbose) {
+    if (error instanceof MCPProbeError) {
+      writeStderr(`Code: ${error.code}`);
+    }
+    if (error instanceof Error && error.cause !== undefined) {
+      writeStderr(`Cause: ${redactTextSecrets(getErrorMessage(error.cause))}`);
+    }
   }
   if (error instanceof ConfigurationError || error instanceof SecurityPolicyError) {
     return EXIT_CODES.CONFIG_OR_POLICY_ERROR;
@@ -59,6 +68,8 @@ const handleCliError = (error: unknown, verbose = false): number => {
 const addCommonServerOptions = (cmd: Command): Command =>
   cmd
     .option('-c, --config <path>', 'Path to mcp-probe configuration file (.json, .js, .ts)')
+    .option('--mcp-config <path>', 'Path to standard MCP client config (.cursor/mcp.json, claude_desktop_config.json)')
+    .option('--server <name>', 'Server name inside --mcp-config mcpServers map')
     .option('-f, --format <format>', 'Output format (terminal, json, markdown, html, sarif)', 'terminal')
     .option('-o, --output <path>', 'Write report to file path')
     .option('-v, --verbose', 'Enable verbose diagnostic logging')
@@ -66,7 +77,7 @@ const addCommonServerOptions = (cmd: Command): Command =>
     .option('--timeout <ms>', 'Request and startup timeout in milliseconds')
     .option('--json', 'Shorthand for --format json')
     .option('--no-color', 'Disable ANSI terminal colors')
-    .option('--transport <type>', 'MCP transport type (stdio | http)')
+    .option('--transport <type>', 'MCP transport type (stdio | http | in-memory)')
     .option('--command <executable>', 'Executable for STDIO transport')
     .option('--args <arg...>', 'Arguments for STDIO transport')
     .option('--cwd <directory>', 'Working directory for STDIO transport')
@@ -74,7 +85,9 @@ const addCommonServerOptions = (cmd: Command): Command =>
     .option('--inherit-env', 'Inherit full parent process environment for STDIO server')
     .option('--url <endpoint>', 'Endpoint URL for Streamable HTTP transport')
     .option('--header <KEY:VALUE>', 'HTTP header for Streamable HTTP transport (repeatable)', collectValues, [])
-    .option('--allow-private-network', 'Allow HTTP connections to private/internal RFC1918 addresses');
+    .option('--allow-private-network', 'Allow HTTP connections to private/internal RFC1918 addresses')
+    .option('--module <path>', 'Local JS/TS MCP server module path for serverless in-memory inspection')
+    .option('--export <name>', 'Named export in --module (defaults to default/server/mcpServer/createServer)');
 
 export const createCliProgram = (): Command => {
   const program = new Command();
@@ -595,7 +608,88 @@ export const createCliProgram = (): Command => {
     }
   });
 
-  // 9. version
+  // 9. scan (offline local MCP project audit without starting a server)
+  program
+    .command('scan [directory]')
+    .description('Statically audit a local MCP project directory without starting any server')
+    .option('-f, --format <format>', 'Output format (terminal, json, markdown, html, sarif)', 'terminal')
+    .option('-o, --output <path>', 'Write report to file path')
+    .option('--json', 'Shorthand for --format json')
+    .option('--no-color', 'Disable ANSI terminal colors')
+    .option('-q, --quiet', 'Suppress progress indicators')
+    .option('-v, --verbose', 'Enable verbose output')
+    .option('--fail-on <level>', 'Fail exit code when findings reach severity (critical|high|medium|low|info)', 'high')
+    .action(
+      async (
+        directory: string | undefined,
+        options: GlobalCliOptions & { failOn?: string },
+      ) => {
+        const spinner = new ProgressSpinner(!options.quiet && !options.json);
+        try {
+          const targetDir = directory ?? process.cwd();
+          const format = options.json ? 'json' : ((options.format ?? 'terminal').toLowerCase() as 'terminal' | 'json' | 'markdown' | 'html' | 'sarif');
+          const color = options.color !== false && !process.env.NO_COLOR && format === 'terminal';
+          const failOn = parseSeverityOption(options.failOn, 'high');
+
+          spinner.start(`Scanning local MCP project at ${targetDir}...`);
+          const scanner = new LocalProjectScanner();
+          const scan = await scanner.scan(targetDir);
+          spinner.stop();
+
+          if (format === 'json' && !options.output) {
+            writeStdout(JSON.stringify(scan, null, 2));
+          } else {
+            const report = scanner.toProbeReport(scan);
+            await emitReport(report, options, color, format);
+            if (format === 'terminal' && !options.output) {
+              writeStdout(`Project: ${scan.project.name ?? scan.project.rootDir} (${scan.project.language})`);
+              writeStdout(`SDKs: ${scan.project.detectedSdks.join(', ') || '(none detected)'}`);
+              writeStdout(`Files scanned: ${scan.project.filesScanned}`);
+              if (scan.suggestedCommands.length > 0) {
+                writeStdout('Suggested live commands:');
+                for (const cmd of scan.suggestedCommands) {
+                  writeStdout(`  ${cmd}`);
+                }
+              }
+            }
+          }
+
+          const auditor = new SecurityAuditor();
+          if (auditor.shouldFailBuild(scan.security, failOn)) {
+            process.exitCode = EXIT_CODES.SECURITY_THRESHOLD_EXCEEDED;
+          }
+        } catch (error) {
+          spinner.stop();
+          process.exitCode = handleCliError(error, options.verbose);
+        }
+      },
+    );
+
+  // 10. init (scaffold local mcp-probe.config.json & optional mcp-tests.json)
+  program
+    .command('init [directory]')
+    .description('Detect local MCP project structure and scaffold mcp-probe.config.json')
+    .option('--with-tests', 'Also scaffold a starter mcp-tests.json file')
+    .option('--force', 'Overwrite existing configuration files')
+    .action(async (directory: string | undefined, options: { withTests?: boolean; force?: boolean }) => {
+      try {
+        const result = await scaffoldProjectConfig(directory ?? process.cwd(), {
+          includeTests: Boolean(options.withTests),
+          force: Boolean(options.force),
+        });
+        writeStdout(`Created ${result.configPath}`);
+        if (result.testsPath) {
+          writeStdout(`Created ${result.testsPath}`);
+        }
+        if (result.detectedEntrypoint) {
+          writeStdout(`Detected entrypoint: ${result.detectedEntrypoint}`);
+        }
+      } catch (error) {
+        process.exitCode = handleCliError(error);
+      }
+    });
+
+  // 11. version
   program
     .command('version')
     .description('Display mcp-probe version and runtime information')

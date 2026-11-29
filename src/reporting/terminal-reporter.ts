@@ -1,5 +1,6 @@
 import type { SecuritySeverity } from '../types/config.js';
 import type { ProbeReport } from '../types/report.js';
+import { sanitizeReport } from './sanitize.js';
 
 export interface TerminalReporterOptions {
   color?: boolean;
@@ -50,11 +51,12 @@ const colorSeverity = (
 };
 
 export const formatTerminalReport = (
-  report: ProbeReport,
+  rawReport: ProbeReport,
   options: TerminalReporterOptions = {},
 ): string => {
+  const report = sanitizeReport(rawReport);
   const useColor = options.color ?? (process.stdout.isTTY && !process.env.NO_COLOR);
-  const p = createPainter(Boolean(useColor));
+  const p = createPainter(useColor);
   const lines: string[] = [];
 
   lines.push(p.bold(p.cyan('MCP Probe Report')));

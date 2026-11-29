@@ -1,3 +1,5 @@
+import type { TransportType } from './config.js';
+
 export type HealthStatus = 'healthy' | 'degraded' | 'unhealthy';
 
 export interface HealthCheckItem {
@@ -13,7 +15,7 @@ export interface HealthReport {
   status: HealthStatus;
   totalDurationMs: number;
   target: string;
-  transportType: 'stdio' | 'http';
+  transportType: TransportType;
   protocolVersion?: string;
   serverName?: string;
   serverVersion?: string;

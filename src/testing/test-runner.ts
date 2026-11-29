@@ -11,6 +11,7 @@ import type {
   ToolTestSuiteReport,
 } from '../types/testing.js';
 import { TimeoutError, getErrorMessage } from '../utils/errors.js';
+import { redactDeep, redactTextSecrets } from '../utils/redact.js';
 import { roundMetric } from '../utils/stats.js';
 import { SchemaValidator } from '../validation/schema-validator.js';
 import {
@@ -269,6 +270,9 @@ export class MCPTestRunner {
       });
 
       const passed = assertions.every((a) => a.passed);
+      const sanitizedError = errorMsg ? redactTextSecrets(errorMsg) : undefined;
+      const sanitizedResult = callResult ? redactDeep(callResult) : undefined;
+      const sanitizedAssertions = redactDeep(assertions);
 
       attempts.push({
         iteration,
@@ -276,9 +280,9 @@ export class MCPTestRunner {
         durationMs,
         responseBytes,
         timedOut,
-        error: errorMsg,
-        result: callResult,
-        assertions,
+        error: sanitizedError,
+        result: sanitizedResult,
+        assertions: sanitizedAssertions,
       });
     }
 

@@ -8,6 +8,9 @@ import {
 const PLACEHOLDER_VALUE_PATTERN =
   /^(\$\{?[A-Z0-9_]+\}?|<[^>]+>|your[_-]|changeme|example|placeholder|dummy|xxx+|test[_-]?key)/i;
 
+const SECRET_ARG_FLAG_PATTERN =
+  /^--?(api[-_]?key|token|secret|password|passwd|pwd|auth|bearer|access[-_]?key)(=(.+))?$/i;
+
 const collectStringLeaves = (
   value: unknown,
   currentPath = '',
@@ -192,8 +195,125 @@ export const unsafePrivateNetworkOverrideRule: SecurityRule = {
   },
 };
 
+export const secretsInCommandArgsRule: SecurityRule = {
+  id: 'SEC-CFG-004',
+  name: 'Credentials Passed via Command-Line Arguments',
+  domain: 'configuration',
+  description: 'Detects tokens, passwords, or API keys passed via STDIO CLI arguments, which are exposed in OS process listings.',
+  defaultSeverity: 'high',
+  evaluate: (context) => {
+    if (context.transport.type !== 'stdio') return [];
+    const args = context.transport.args ?? [];
+    const findings: SecurityFinding[] = [];
+
+    for (let i = 0; i < args.length; i += 1) {
+      const arg = args[i] ?? '';
+      const secretMatches = detectSecretsInText(arg);
+      if (secretMatches.length > 0) {
+        for (const match of secretMatches) {
+          findings.push({
+            id: `SEC-CFG-004:arg-${i}:${match.patternId}`,
+            ruleId: 'SEC-CFG-004',
+            title: `Secret (${match.label}) passed in STDIO command-line arguments`,
+            domain: 'configuration',
+            severity: 'high',
+            confidence: 'high',
+            classification: 'confirmed_vulnerability',
+            description:
+              'Secrets passed as process command-line arguments can be read by other local users and monitoring tools via process listings (ps / Task Manager / /proc).',
+            evidence: [
+              {
+                source: 'transport',
+                location: `transport.args[${i}]`,
+                snippet: match.redactedMatch,
+                detail: `Matched "${match.patternId}" inside STDIO args[${i}].`,
+              },
+            ],
+            remediation:
+              'Pass secrets through tightly scoped environment variables or secret files with restrictive permissions instead of CLI arguments.',
+          });
+        }
+        continue;
+      }
+
+      const flagMatch = SECRET_ARG_FLAG_PATTERN.exec(arg);
+      if (flagMatch) {
+        const inlineVal = flagMatch[3];
+        const nextVal = args[i + 1];
+        const candidateVal = inlineVal ?? nextVal ?? '';
+        if (candidateVal && !PLACEHOLDER_VALUE_PATTERN.test(candidateVal)) {
+          findings.push({
+            id: `SEC-CFG-004:arg-flag-${i}`,
+            ruleId: 'SEC-CFG-004',
+            title: `Credential flag "${flagMatch[1]}" passed via STDIO CLI arguments`,
+            domain: 'configuration',
+            severity: 'medium',
+            confidence: 'medium',
+            classification: 'configuration_warning',
+            description: `STDIO args appear to pass a secret via CLI flag "${flagMatch[1]}", exposing it in OS process tables.`,
+            evidence: [
+              {
+                source: 'transport',
+                location: `transport.args[${i}]`,
+                snippet: `--${flagMatch[1]}=${redactSecretValue(candidateVal)}`,
+                detail: 'Sensitive flag detected in process argument vector.',
+              },
+            ],
+            remediation:
+              'Configure the MCP server to read credentials from environment variables or a secret store rather than CLI arguments.',
+          });
+        }
+      }
+    }
+
+    return findings;
+  },
+};
+
+export const excessiveTimeoutConfigRule: SecurityRule = {
+  id: 'SEC-CFG-005',
+  name: 'Excessive Connection or Execution Timeout',
+  domain: 'configuration',
+  description: 'Flags excessively high timeouts (>120s) that can leave clients vulnerable to slowloris or resource exhaustion.',
+  defaultSeverity: 'low',
+  evaluate: (context) => {
+    const timeoutMs =
+      context.transport.type === 'stdio'
+        ? context.transport.startupTimeoutMs
+        : context.transport.type === 'http'
+          ? context.transport.timeoutMs
+          : undefined;
+
+    if (timeoutMs === undefined || timeoutMs <= 120_000) return [];
+
+    return [
+      {
+        id: 'SEC-CFG-005:excessive-timeout',
+        ruleId: 'SEC-CFG-005',
+        title: `Excessively high transport timeout configured (${timeoutMs}ms)`,
+        domain: 'configuration',
+        severity: 'low',
+        confidence: 'high',
+        classification: 'configuration_warning',
+        description: `Configured timeout of ${timeoutMs}ms exceeds 120 seconds, which may allow stalled servers or hung tool invocations to tie up client resources.`,
+        evidence: [
+          {
+            source: 'transport',
+            location: context.transport.type === 'stdio' ? 'transport.startupTimeoutMs' : 'transport.timeoutMs',
+            snippet: `${timeoutMs}ms`,
+            detail: 'Timeout exceeds recommended 120,000ms upper bound.',
+          },
+        ],
+        remediation: 'Use bounded timeouts (e.g., 10–60 seconds) and use MCP progress notifications for legitimately long tasks.',
+      },
+    ];
+  },
+};
+
 export const CONFIG_SECURITY_RULES: readonly SecurityRule[] = [
   hardcodedCredentialsRule,
   dangerousEnvHandlingRule,
   unsafePrivateNetworkOverrideRule,
+  secretsInCommandArgsRule,
+  excessiveTimeoutConfigRule,
 ];

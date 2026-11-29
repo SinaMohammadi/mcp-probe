@@ -5,6 +5,7 @@ import type { ProbeReport } from '../types/report.js';
 import { formatHtmlReport } from './html-reporter.js';
 import { formatJsonReport } from './json-reporter.js';
 import { formatMarkdownReport } from './markdown-reporter.js';
+import { sanitizeReport } from './sanitize.js';
 import { formatSarifReport } from './sarif-reporter.js';
 import { formatTerminalReport } from './terminal-reporter.js';
 
@@ -15,7 +16,8 @@ export interface RenderReportOptions {
 }
 
 export class ReportGenerator {
-  public render(report: ProbeReport, options: RenderReportOptions): string {
+  public render(rawReport: ProbeReport, options: RenderReportOptions): string {
+    const report = sanitizeReport(rawReport);
     switch (options.format) {
       case 'terminal':
         return formatTerminalReport(report, { color: options.color });

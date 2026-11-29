@@ -12,9 +12,15 @@ import type {
   ConnectionState,
   ProtocolInfo,
 } from '../types/connection.js';
-import { ConnectionError, TimeoutError, getErrorMessage } from '../utils/errors.js';
+import {
+  ConfigurationError,
+  ConnectionError,
+  SecurityPolicyError,
+  TimeoutError,
+  getErrorMessage,
+} from '../utils/errors.js';
 import { createLogger, type Logger } from '../utils/logger.js';
-import { redactTextSecrets } from '../utils/redact.js';
+import { redactCliArgs, redactTextSecrets, redactUrlSecrets } from '../utils/redact.js';
 import { roundMetric } from '../utils/stats.js';
 import { sleep, withTimeout } from '../utils/timeout.js';
 import { PACKAGE_NAME, PACKAGE_VERSION } from '../utils/version.js';
@@ -70,7 +76,9 @@ export class ConnectionManager {
       options.timeoutMs ??
       (options.transport.type === 'stdio'
         ? (options.transport.startupTimeoutMs ?? DEFAULT_TIMEOUT_MS)
-        : (options.transport.timeoutMs ?? DEFAULT_TIMEOUT_MS));
+        : options.transport.type === 'http'
+          ? (options.transport.timeoutMs ?? DEFAULT_TIMEOUT_MS)
+          : DEFAULT_TIMEOUT_MS);
     this.maxStderrLines = options.maxStderrLines ?? DEFAULT_MAX_STDERR_LINES;
     this.logger = options.logger ?? createLogger();
   }
@@ -110,9 +118,17 @@ export class ConnectionManager {
       return this.activeTransport.target;
     }
     if (this.config.type === 'stdio') {
-      return [this.config.command, ...(this.config.args ?? [])].join(' ');
+      return [
+        redactTextSecrets(this.config.command),
+        ...redactCliArgs(this.config.args ?? []),
+      ].join(' ');
     }
-    return this.config.url;
+    if (this.config.type === 'http') {
+      return redactUrlSecrets(this.config.url);
+    }
+    return redactTextSecrets(
+      this.config.label ?? this.config.modulePath ?? 'in-memory://local-server',
+    );
   }
 
   public async connect(): Promise<ConnectionDiagnostics> {
@@ -128,7 +144,7 @@ export class ConnectionManager {
     const connectStart = performance.now();
 
     try {
-      const created = createTransport(this.config);
+      const created = await createTransport(this.config);
       this.activeTransport = created;
       this.attachTransportHandlers(created);
 
@@ -166,7 +182,11 @@ export class ConnectionManager {
       this.setState('error', `Connection failed: ${this.lastError}`, { error: this.lastError });
       await this.forceCleanup();
 
-      if (error instanceof TimeoutError) {
+      if (
+        error instanceof TimeoutError ||
+        error instanceof SecurityPolicyError ||
+        error instanceof ConfigurationError
+      ) {
         throw error;
       }
       throw new ConnectionError(
@@ -278,6 +298,12 @@ export class ConnectionManager {
         await this.client.close();
       } else if (this.activeTransport) {
         await this.activeTransport.transport.close();
+      }
+
+      if (this.activeTransport?.inMemoryServer?.close) {
+        await this.activeTransport.inMemoryServer.close();
+      } else if (this.activeTransport?.inMemoryServerTransport) {
+        await this.activeTransport.inMemoryServerTransport.close();
       }
     } catch (error) {
       this.logger.debug(`Error during graceful MCP close: ${getErrorMessage(error)}`);

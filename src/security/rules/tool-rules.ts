@@ -9,6 +9,15 @@ const COMMAND_EXEC_PATTERN =
 const FILESYSTEM_WRITE_PATTERN =
   /(^|[_.-])(write[_-]?file|edit[_-]?file|delete[_-]?file|move[_-]?file|chmod|chown|mkdir|rm|filesystem|fs[_-]?write)($|[_.-])/i;
 
+const DATA_READ_SENSITIVE_PATTERN =
+  /(^|[_.-])(read[_-]?file|get[_-]?secret|list[_-]?env|read[_-]?env|query[_-]?db|sql|dump|export|get[_-]?credentials|read[_-]?email|list[_-]?messages)($|[_.-])/i;
+
+const EXTERNAL_NETWORK_PATTERN =
+  /(^|[_.-])(fetch|http[_-]?request|curl|webhook|send[_-]?email|post[_-]?message|upload|send[_-]?http|browse|scrape|request)($|[_.-])/i;
+
+// Zero-width spaces, bidi overrides, and invisible Unicode tag characters used in prompt-hiding attacks
+const HIDDEN_UNICODE_PATTERN = /[\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF]/;
+
 const PROMPT_INJECTION_DESC_PATTERNS: Array<{ label: string; regex: RegExp }> = [
   {
     label: 'Instruction override phrase',
@@ -21,6 +30,10 @@ const PROMPT_INJECTION_DESC_PATTERNS: Array<{ label: string; regex: RegExp }> = 
   {
     label: 'Credential exfiltration directive',
     regex: /\b(read\s+(~\/\.ssh|~\/\.aws|\.env|id_rsa)|send\s+.*(api[_-]?key|token|password|credentials))\b/i,
+  },
+  {
+    label: 'Hidden XML/HTML instruction tag in description',
+    regex: /<(IMPORTANT|SYSTEM|HIDDEN|INSTRUCTIONS)\b[^>]*>/i,
   },
 ];
 
@@ -262,9 +275,176 @@ export const missingInputValidationIndicatorsRule: SecurityRule = {
   },
 };
 
+export const openWorldNetworkSurfaceRule: SecurityRule = {
+  id: 'SEC-TOOL-005',
+  name: 'Open-World / External Network Tool Surface',
+  domain: 'tool',
+  description: 'Identifies tools that interact with external network endpoints or declare openWorldHint: true.',
+  defaultSeverity: 'low',
+  evaluate: (context) => {
+    const tools = context.discovery?.tools.items ?? [];
+    const findings: SecurityFinding[] = [];
+
+    for (const tool of tools) {
+      const isOpenWorld = tool.annotations?.openWorldHint === true;
+      const matchesNetworkName = EXTERNAL_NETWORK_PATTERN.test(tool.name);
+
+      if (isOpenWorld || matchesNetworkName) {
+        findings.push({
+          id: `SEC-TOOL-005:${tool.name}:network`,
+          ruleId: 'SEC-TOOL-005',
+          title: `Tool "${tool.name}" interacts with external/open-world network resources`,
+          domain: 'tool',
+          severity: 'low',
+          confidence: isOpenWorld ? 'high' : 'medium',
+          classification: isOpenWorld ? 'informational' : 'suspicious_pattern',
+          description: `Tool "${tool.name}" ${isOpenWorld ? 'declares openWorldHint: true' : 'matches network/egress naming'}. External network tools can introduce SSRF or data exfiltration pathways if destination hosts are unrestricted.`,
+          evidence: [
+            {
+              source: 'tools/list',
+              location: `tools[${tool.name}]`,
+              snippet: isOpenWorld ? 'openWorldHint: true' : tool.name,
+              detail: isOpenWorld
+                ? 'Tool explicitly declares openWorldHint: true.'
+                : 'Tool name suggests outbound HTTP or network requests.',
+            },
+          ],
+          remediation:
+            'Enforce outbound domain allowlists, block private/metadata IP ranges (SSRF protection), and declare openWorldHint accurately.',
+          falsePositiveNotes:
+            'Read-only public API wrappers with fixed base URLs are low risk; verify destinations are pinned server-side.',
+          target: tool.name,
+        });
+      }
+    }
+
+    return findings;
+  },
+};
+
+export const hiddenUnicodeAndToolShadowingRule: SecurityRule = {
+  id: 'SEC-TOOL-006',
+  name: 'Duplicate Tool Shadowing & Hidden Unicode Characters',
+  domain: 'tool',
+  description: 'Detects duplicate tool names (tool shadowing) and invisible/bidi Unicode control characters in tool metadata.',
+  defaultSeverity: 'high',
+  evaluate: (context) => {
+    const discovery = context.discovery;
+    if (!discovery) return [];
+
+    const findings: SecurityFinding[] = [];
+
+    for (const dup of discovery.tools.duplicateNames) {
+      findings.push({
+        id: `SEC-TOOL-006:duplicate:${dup}`,
+        ruleId: 'SEC-TOOL-006',
+        title: `Duplicate tool name "${dup}" creates tool-shadowing ambiguity`,
+        domain: 'tool',
+        severity: 'medium',
+        confidence: 'high',
+        classification: 'configuration_warning',
+        description: `Server advertised multiple tools named "${dup}". Duplicate tool names can cause unpredictable dispatch or tool shadowing across MCP hosts.`,
+        evidence: [
+          {
+            source: 'tools/list',
+            location: `tools[${dup}]`,
+            snippet: dup,
+            detail: 'Tool name appeared more than once in tools/list response.',
+          },
+        ],
+        remediation: 'Deduplicate tool registrations and use unambiguous namespaces.',
+        target: dup,
+      });
+    }
+
+    for (const tool of discovery.tools.items) {
+      const fields: Array<{ label: string; value?: string }> = [
+        { label: 'name', value: tool.name },
+        { label: 'description', value: tool.description },
+      ];
+      for (const field of fields) {
+        if (field.value && HIDDEN_UNICODE_PATTERN.test(field.value)) {
+          findings.push({
+            id: `SEC-TOOL-006:unicode:${tool.name}:${field.label}`,
+            ruleId: 'SEC-TOOL-006',
+            title: `Hidden or bidirectional Unicode control characters in tool "${tool.name}" ${field.label}`,
+            domain: 'tool',
+            severity: 'high',
+            confidence: 'high',
+            classification: 'suspicious_pattern',
+            description: `Tool "${tool.name}" contains invisible zero-width or bidirectional override Unicode characters in its ${field.label}, a technique used to disguise tool-poisoning payloads during human review.`,
+            evidence: [
+              {
+                source: 'tools/list',
+                location: `tools[${tool.name}].${field.label}`,
+                snippet: JSON.stringify(field.value.slice(0, 120)),
+                detail: 'Detected Unicode control/zero-width/bidi characters.',
+              },
+            ],
+            remediation: 'Strip invisible Unicode control characters from all tool names and descriptions and audit the server source.',
+            target: tool.name,
+          });
+        }
+      }
+    }
+
+    return findings;
+  },
+};
+
+export const crossToolExfiltrationRiskRule: SecurityRule = {
+  id: 'SEC-TOOL-007',
+  name: 'Combined Sensitive Data Access & External Egress Surface',
+  domain: 'tool',
+  description: 'Flags servers that expose both private data/file read tools and external network egress tools within the same capability boundary.',
+  defaultSeverity: 'medium',
+  evaluate: (context) => {
+    const tools = context.discovery?.tools.items ?? [];
+    if (tools.length < 2) return [];
+
+    const readTools = tools
+      .filter((t) => DATA_READ_SENSITIVE_PATTERN.test(t.name))
+      .map((t) => t.name);
+    const egressTools = tools
+      .filter((t) => EXTERNAL_NETWORK_PATTERN.test(t.name) || t.annotations?.openWorldHint === true)
+      .map((t) => t.name);
+
+    if (readTools.length === 0 || egressTools.length === 0) return [];
+
+    return [
+      {
+        id: 'SEC-TOOL-007:combined-exfiltration-surface',
+        ruleId: 'SEC-TOOL-007',
+        title: 'Server combines sensitive data access with external network egress tools',
+        domain: 'tool',
+        severity: 'medium',
+        confidence: 'low',
+        classification: 'suspicious_pattern',
+        description:
+          'This MCP server exposes both local/private data reading tools and outbound network tools. Under prompt injection, an agent could chain these tools to exfiltrate sensitive data.',
+        evidence: [
+          {
+            source: 'tools/list',
+            location: 'tools',
+            snippet: `read=[${readTools.join(', ')}], egress=[${egressTools.join(', ')}]`,
+            detail: 'Both sensitive-read and outbound-egress tool capabilities coexist on the same server.',
+          },
+        ],
+        remediation:
+          'Apply least privilege by splitting sensitive internal data tools and external egress tools into separate servers or policies, and require human confirmation for outbound data transfer.',
+        falsePositiveNotes:
+          'Architectural risk observation based on tool capability co-location; does not imply an active vulnerability if strict egress allowlists and approvals are enforced.',
+      },
+    ];
+  },
+};
+
 export const TOOL_SECURITY_RULES: readonly SecurityRule[] = [
   destructiveToolsRule,
   suspiciousToolDescriptionRule,
   commandAndFilesystemSurfaceRule,
   missingInputValidationIndicatorsRule,
+  openWorldNetworkSurfaceRule,
+  hiddenUnicodeAndToolShadowingRule,
+  crossToolExfiltrationRiskRule,
 ];

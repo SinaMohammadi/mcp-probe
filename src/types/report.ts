@@ -1,3 +1,4 @@
+import type { TransportType } from './config.js';
 import type { ConnectionDiagnostics } from './connection.js';
 import type { DiscoveryResult } from './discovery.js';
 import type { HealthReport } from './health.js';
@@ -20,7 +21,7 @@ export interface ProbeReport {
   toolVersion: string;
   generatedAt: string;
   target: string;
-  transportType: 'stdio' | 'http';
+  transportType: TransportType;
   connection?: ConnectionDiagnostics;
   discovery?: DiscoveryResult;
   validation?: SchemaValidationReport;

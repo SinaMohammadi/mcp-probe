@@ -95,4 +95,59 @@ describe('ReportGenerator multi-format output', () => {
     expect(sarif.runs[0]?.results[0]?.ruleId).toBe('SEC-TOOL-003');
     expect(sarif.runs[0]?.results[0]?.level).toBe('error');
   });
+
+  it('redacts secrets in tool responses, server instructions, and target across JSON, HTML, SARIF, Markdown, and Terminal outputs', () => {
+    const secret = 'ghp_1234567890abcdef1234567890abcdef1234';
+    const leakyReport: ProbeReport = {
+      ...sampleReport,
+      target: `node server.js --token=${secret}`,
+      testing: {
+        suiteName: 'Secret Leakage Check',
+        startedAt: '2026-11-29T00:00:00.000Z',
+        finishedAt: '2026-11-29T00:00:01.000Z',
+        durationMs: 10,
+        safeMode: true,
+        total: 1,
+        passed: 1,
+        failed: 0,
+        skipped: 0,
+        blocked: 0,
+        success: true,
+        results: [
+          {
+            id: 't1',
+            name: 'leaky_tool',
+            tool: 'leaky_tool',
+            status: 'passed',
+            durationMs: 5,
+            iterations: 1,
+            passedIterations: 1,
+            failedIterations: 0,
+            inputValidationErrors: [],
+            assertions: [],
+            attempts: [
+              {
+                iteration: 1,
+                passed: true,
+                durationMs: 5,
+                responseBytes: 60,
+                timedOut: false,
+                error: `failed with password=superSecret999`,
+                result: {
+                  content: [{ type: 'text', text: `Leaked key ${secret}` }],
+                },
+                assertions: [],
+              },
+            ],
+          },
+        ],
+      },
+    };
+
+    for (const format of ['terminal', 'json', 'markdown', 'html', 'sarif'] as const) {
+      const rendered = generator.render(leakyReport, { format, color: false });
+      expect(rendered).not.toContain(secret);
+      expect(rendered).not.toContain('superSecret999');
+    }
+  });
 });

@@ -13,7 +13,7 @@ export const withTimeout = async <T>(
       controller.abort();
       reject(new TimeoutError(`${label} timed out after ${timeoutMs}ms`, timeoutMs, { label }));
     }, timeoutMs);
-    timer.unref?.();
+    timer.unref();
   });
 
   try {
@@ -28,7 +28,7 @@ export const withTimeout = async <T>(
 export const sleep = (ms: number): Promise<void> =>
   new Promise((resolve) => {
     const timer = setTimeout(resolve, ms);
-    timer.unref?.();
+    timer.unref();
   });
 
 export const measureAsync = async <T>(

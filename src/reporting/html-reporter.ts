@@ -1,4 +1,5 @@
 import type { ProbeReport } from '../types/report.js';
+import { sanitizeReport } from './sanitize.js';
 
 const escapeHtml = (input: string): string =>
   input
@@ -8,7 +9,8 @@ const escapeHtml = (input: string): string =>
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
 
-export const formatHtmlReport = (report: ProbeReport): string => {
+export const formatHtmlReport = (rawReport: ProbeReport): string => {
+  const report = sanitizeReport(rawReport);
   const sections: string[] = [];
 
   if (report.connection) {

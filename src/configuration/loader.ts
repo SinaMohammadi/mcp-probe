@@ -1,10 +1,16 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import type { MCPProbeConfig } from '../types/config.js';
+import type { MCPProbeConfig, TransportConfig } from '../types/config.js';
 import type { ToolTestSuite } from '../types/testing.js';
 import { ConfigurationError, getErrorMessage } from '../utils/errors.js';
-import { validateProbeConfig, validateTestSuiteConfig } from './schema.js';
+import {
+  mcpClientEntryToTransport,
+  validateMcpClientConfig,
+  validateProbeConfig,
+  validateTestSuiteConfig,
+  type McpClientConfig,
+} from './schema.js';
 
 export const DEFAULT_CONFIG_FILENAMES = [
   'mcp-probe.config.json',
@@ -24,6 +30,13 @@ export interface LoadedTestSuiteResult {
   filePath: string;
   suite: ToolTestSuite;
   server?: MCPProbeConfig['server'];
+  raw: Record<string, unknown>;
+}
+
+export interface LoadedMcpClientConfigResult {
+  filePath: string;
+  config: McpClientConfig;
+  serverNames: string[];
   raw: Record<string, unknown>;
 }
 
@@ -65,7 +78,7 @@ const loadRawModuleOrJson = async (filePath: string): Promise<unknown> => {
       const fileUrl = `${pathToFileURL(absolutePath).href}?t=${Date.now()}`;
       const imported = (await import(fileUrl)) as { default?: unknown };
       const value = imported.default ?? imported;
-      return typeof value === 'function' ? await (value as () => unknown | Promise<unknown>)() : value;
+      return typeof value === 'function' ? await (value as () => Promise<unknown>)() : value;
     } catch (error) {
       const hint =
         ext === '.ts' || ext === '.mts'
@@ -116,6 +129,50 @@ export const loadTestSuiteFile = async (filePath: string): Promise<LoadedTestSui
     suite,
     server,
     raw: (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>,
+  };
+};
+
+export const loadMcpClientConfigFile = async (
+  filePath: string,
+): Promise<LoadedMcpClientConfigResult> => {
+  const absolutePath = path.resolve(filePath);
+  const raw = await loadRawModuleOrJson(absolutePath);
+  const config = validateMcpClientConfig(raw);
+  return {
+    filePath: absolutePath,
+    config,
+    serverNames: Object.keys(config.mcpServers),
+    raw: (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>,
+  };
+};
+
+export const resolveServerFromMcpClientConfig = (
+  loaded: LoadedMcpClientConfigResult,
+  serverName?: string,
+  timeoutMs?: number,
+): { name: string; transport: TransportConfig } => {
+  const names = loaded.serverNames;
+  if (names.length === 0) {
+    throw new ConfigurationError(`No servers defined in "mcpServers" inside "${loaded.filePath}".`);
+  }
+
+  const chosenName = serverName ?? (names.length === 1 ? names[0] : undefined);
+  if (!chosenName) {
+    throw new ConfigurationError(
+      `Multiple servers found in "${loaded.filePath}" (${names.join(', ')}). Specify one with --server <name>.`,
+    );
+  }
+
+  const entry = loaded.config.mcpServers[chosenName];
+  if (!entry) {
+    throw new ConfigurationError(
+      `Server "${chosenName}" not found in "${loaded.filePath}". Available: ${names.join(', ')}.`,
+    );
+  }
+
+  return {
+    name: chosenName,
+    transport: mcpClientEntryToTransport(entry, timeoutMs),
   };
 };
 

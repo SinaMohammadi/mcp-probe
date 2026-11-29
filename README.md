@@ -30,6 +30,18 @@ npx mcp-probe --help
 ### Inspect an MCP Server (CLI)
 
 ```bash
+# Local MCP project WITHOUT running an HTTP server (in-memory module inspection)
+npx mcp-probe inspect --transport in-memory --module ./dist/server.js
+
+# Offline static audit of a local MCP project directory (no server started at all)
+npx mcp-probe scan ./my-mcp-project
+
+# Inspect a server directly from .cursor/mcp.json or claude_desktop_config.json
+npx mcp-probe inspect --mcp-config .cursor/mcp.json --server my-local-mcp
+
+# Auto-detect local MCP project and scaffold mcp-probe.config.json
+npx mcp-probe init --with-tests
+
 # STDIO server
 npx mcp-probe inspect --transport stdio --command node --args server.js
 
@@ -92,6 +104,8 @@ import {
 | `mcp-probe benchmark [config]` | Benchmark a specific tool (`--tool`, `--iterations`, `--concurrency`) |
 | `mcp-probe health [config]` | Run health, protocol, discovery, and stability checks |
 | `mcp-probe report [config]` | Generate a full all-in-one report including health & optional tests |
+| `mcp-probe scan [directory]` | Offline static security & configuration audit of a local MCP project (no server required) |
+| `mcp-probe init [directory]` | Auto-detect local MCP project and scaffold `mcp-probe.config.json` |
 | `mcp-probe version` | Print CLI and Node.js version info |
 
 ## Documentation

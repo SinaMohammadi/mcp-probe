@@ -4,6 +4,7 @@ import { HealthChecker } from './health/health-checker.js';
 import { PerformanceProfiler } from './performance/profiler.js';
 import { generateRecommendations } from './reporting/recommendations.js';
 import { ReportGenerator } from './reporting/report-generator.js';
+import { sanitizeReport } from './reporting/sanitize.js';
 import { SecurityAuditor } from './security/security-auditor.js';
 import { MCPTestRunner } from './testing/test-runner.js';
 import type {
@@ -209,10 +210,10 @@ export class MCPProbe {
       health,
     };
 
-    return {
+    return sanitizeReport({
       ...baseReport,
       recommendations: generateRecommendations(baseReport),
-    };
+    });
   }
 
   public formatReport(report: ProbeReport, format: ReportFormat, color?: boolean): string {

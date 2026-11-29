@@ -1,16 +1,31 @@
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
-import type { HttpTransportConfig, StdioTransportConfig, TransportConfig } from '../types/config.js';
-import { SecurityPolicyError } from '../utils/errors.js';
+import type {
+  ConnectableMcpServer,
+  HttpTransportConfig,
+  InMemoryTransportConfig,
+  StdioTransportConfig,
+  TransportConfig,
+} from '../types/config.js';
+import { ConfigurationError, SecurityPolicyError, getErrorMessage } from '../utils/errors.js';
 import { validateRemoteEndpoint } from '../utils/network.js';
-import { buildSafeChildEnv } from '../utils/redact.js';
+import {
+  buildSafeChildEnv,
+  redactCliArgs,
+  redactTextSecrets,
+  redactUrlSecrets,
+} from '../utils/redact.js';
 
 export interface CreatedTransport {
   transport: Transport;
   stdioTransport?: StdioClientTransport;
   httpTransport?: StreamableHTTPClientTransport;
+  inMemoryServer?: ConnectableMcpServer;
+  inMemoryServerTransport?: InMemoryTransport;
   target: string;
 }
 
@@ -57,7 +72,7 @@ export const createStdioTransport = (config: StdioTransportConfig): CreatedTrans
     stderr: config.stderr ?? 'pipe',
   });
 
-  const target = [config.command, ...args].join(' ');
+  const target = [redactTextSecrets(config.command), ...redactCliArgs(args)].join(' ');
   return {
     transport: stdioTransport,
     stdioTransport,
@@ -83,13 +98,92 @@ export const createHttpTransport = (config: HttpTransportConfig): CreatedTranspo
   return {
     transport: httpTransport,
     httpTransport,
-    target: classification.url.toString(),
+    target: redactUrlSecrets(classification.url.toString()),
   };
 };
 
-export const createTransport = (config: TransportConfig): CreatedTransport => {
+const isConnectableServer = (value: unknown): value is ConnectableMcpServer =>
+  typeof value === 'object' &&
+  value !== null &&
+  'connect' in value &&
+  typeof (value as Record<string, unknown>).connect === 'function';
+
+const resolveInMemoryServer = async (
+  config: InMemoryTransportConfig,
+): Promise<{ server: ConnectableMcpServer; target: string }> => {
+  if (config.server) {
+    const resolved = typeof config.server === 'function' ? await config.server() : config.server;
+    if (!isConnectableServer(resolved)) {
+      throw new ConfigurationError(
+        'In-memory transport "server" must be an MCP Server/McpServer instance with a connect() method.',
+      );
+    }
+    return { server: resolved, target: config.label ?? 'in-memory://local-server' };
+  }
+
+  if (!config.modulePath) {
+    throw new ConfigurationError(
+      'In-memory transport requires either a "server" instance/factory or a "modulePath" to load locally.',
+    );
+  }
+
+  const absolutePath = path.resolve(config.modulePath);
+  let imported: Record<string, unknown>;
+  try {
+    const fileUrl = `${pathToFileURL(absolutePath).href}?t=${Date.now()}`;
+    imported = (await import(fileUrl)) as Record<string, unknown>;
+  } catch (error) {
+    throw new ConfigurationError(
+      `Failed to import local MCP module "${absolutePath}": ${getErrorMessage(error)}`,
+      { modulePath: absolutePath },
+      error,
+    );
+  }
+
+  const candidateKeys = config.exportName
+    ? [config.exportName]
+    : ['default', 'server', 'mcpServer', 'createServer', 'createMcpServer'];
+
+  for (const key of candidateKeys) {
+    const candidate = imported[key];
+    if (candidate === undefined) continue;
+    const resolved =
+      typeof candidate === 'function' ? await (candidate as () => Promise<unknown>)() : candidate;
+    if (isConnectableServer(resolved)) {
+      return {
+        server: resolved,
+        target: config.label ?? `in-memory://${path.basename(absolutePath)}`,
+      };
+    }
+  }
+
+  throw new ConfigurationError(
+    `Module "${absolutePath}" did not export a connectable MCP Server/McpServer instance or factory (checked: ${candidateKeys.join(', ')}).`,
+    { modulePath: absolutePath, checkedExports: candidateKeys },
+  );
+};
+
+export const createInMemoryTransport = async (
+  config: InMemoryTransportConfig,
+): Promise<CreatedTransport> => {
+  const { server, target } = await resolveInMemoryServer(config);
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  await server.connect(serverTransport);
+
+  return {
+    transport: clientTransport,
+    inMemoryServer: server,
+    inMemoryServerTransport: serverTransport,
+    target,
+  };
+};
+
+export const createTransport = async (config: TransportConfig): Promise<CreatedTransport> => {
   if (config.type === 'stdio') {
     return createStdioTransport(config);
   }
-  return createHttpTransport(config);
+  if (config.type === 'http') {
+    return createHttpTransport(config);
+  }
+  return createInMemoryTransport(config);
 };

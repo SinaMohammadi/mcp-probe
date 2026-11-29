@@ -1,8 +1,10 @@
 import type { ProbeReport } from '../types/report.js';
+import { sanitizeReport } from './sanitize.js';
 
 const escapeMd = (text: string): string => text.replace(/\|/g, '\\|').replace(/\r?\n/g, ' ');
 
-export const formatMarkdownReport = (report: ProbeReport): string => {
+export const formatMarkdownReport = (rawReport: ProbeReport): string => {
+  const report = sanitizeReport(rawReport);
   const lines: string[] = [];
 
   lines.push('# MCP Probe Report');

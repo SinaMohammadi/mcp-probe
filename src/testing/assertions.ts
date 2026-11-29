@@ -6,12 +6,13 @@ import { SchemaValidator } from '../validation/schema-validator.js';
 export const extractResultText = (result?: CallToolResult): string => {
   if (!result || !Array.isArray(result.content)) return '';
   const parts: string[] = [];
-  for (const item of result.content) {
+  for (const item of result.content as unknown[]) {
     if (typeof item === 'object' && item !== null && 'type' in item) {
-      if (item.type === 'text' && 'text' in item && typeof item.text === 'string') {
-        parts.push(item.text);
+      const block = item as Record<string, unknown>;
+      if (block.type === 'text' && typeof block.text === 'string') {
+        parts.push(block.text);
       } else {
-        parts.push(JSON.stringify(item));
+        parts.push(JSON.stringify(block));
       }
     }
   }

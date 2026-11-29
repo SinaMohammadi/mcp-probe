@@ -3,6 +3,7 @@ export { MCPClient, type MCPClientOptions } from './client/index.js';
 export {
   ConnectionManager,
   createHttpTransport,
+  createInMemoryTransport,
   createStdioTransport,
   createTransport,
   validateStdioCommand,
@@ -49,6 +50,7 @@ export {
   formatSarifReport,
   formatTerminalReport,
   generateRecommendations,
+  sanitizeReport,
   type RenderReportOptions,
   type SarifLog,
   type TerminalReporterOptions,
@@ -56,17 +58,34 @@ export {
 export {
   DEFAULT_CONFIG_FILENAMES,
   MCPProbeConfigSchema,
+  McpClientConfigSchema,
   ToolTestSuiteSchema,
   defineConfig,
   findDefaultConfigFile,
   loadConfigFile,
+  loadMcpClientConfigFile,
   loadTestSuiteFile,
+  mcpClientEntryToTransport,
+  resolveServerFromMcpClientConfig,
   serverConfigToTransport,
+  validateMcpClientConfig,
   validateProbeConfig,
   validateTestSuiteConfig,
   type LoadedConfigResult,
+  type LoadedMcpClientConfigResult,
   type LoadedTestSuiteResult,
+  type McpClientConfig,
+  type McpClientServerEntry,
 } from './configuration/index.js';
+export {
+  LocalProjectScanner,
+  scaffoldProjectConfig,
+  type DetectedMcpConfigFile,
+  type LocalProjectInfo,
+  type LocalProjectScanOptions,
+  type LocalProjectScanReport,
+  type ScaffoldResult,
+} from './project/index.js';
 export {
   ConfigurationError,
   ConnectionError,
@@ -85,9 +104,12 @@ export {
 export {
   buildSafeChildEnv,
   detectSecretsInText,
+  redactCliArgs,
+  redactDeep,
   redactRecord,
   redactSecretValue,
   redactTextSecrets,
+  redactUrlSecrets,
 } from './utils/redact.js';
 export {
   calculateLatencyMetrics,

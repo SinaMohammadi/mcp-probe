@@ -6,7 +6,7 @@ export class ProgressSpinner {
   private readonly enabled: boolean;
 
   constructor(enabled: boolean) {
-    this.enabled = enabled && Boolean(process.stderr.isTTY);
+    this.enabled = enabled && process.stderr.isTTY;
   }
 
   public start(text: string): void {
@@ -19,7 +19,7 @@ export class ProgressSpinner {
       this.frameIndex = (this.frameIndex + 1) % this.frames.length;
       this.render();
     }, 90);
-    this.timer.unref?.();
+    this.timer.unref();
   }
 
   public update(text: string): void {

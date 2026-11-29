@@ -10,6 +10,7 @@ import type {
 } from '../types/performance.js';
 import { SecurityPolicyError, TimeoutError, getErrorMessage } from '../utils/errors.js';
 import { classifyEndpointUrl } from '../utils/network.js';
+import { redactTextSecrets } from '../utils/redact.js';
 import {
   calculateLatencyMetrics,
   calculateResponseSizeMetrics,
@@ -99,7 +100,7 @@ export class PerformanceProfiler {
         if (isTimeout) timedOutCount += 1;
         errors.push({
           iteration: iterationIndex,
-          message: getErrorMessage(error),
+          message: redactTextSecrets(getErrorMessage(error)),
           timedOut: isTimeout,
         });
       }

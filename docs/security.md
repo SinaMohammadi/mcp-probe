@@ -2,11 +2,12 @@
 
 `mcp-probe` includes a non-destructive, rule-based `SecurityAuditor` covering five domains:
 
-1. **Configuration (`SEC-CFG-*`)** — Hardcoded credentials/API keys, full host `inheritEnv` leakage, private-network SSRF overrides.
-2. **Tool (`SEC-TOOL-*`)** — Destructive tool annotations/heuristics, prompt-injection / tool-poisoning phrases in descriptions, command/filesystem mutation surface, unconstrained schemas.
-3. **Transport (`SEC-TRN-*`)** — Unencrypted remote HTTP, missing remote authentication headers, disabled TLS verification (`NODE_TLS_REJECT_UNAUTHORIZED=0`), IP literal endpoints, local Streamable HTTP Origin/Host validation advisory.
-4. **Execution (`SEC-EXEC-*`)** — Shell interpreters used as STDIO commands (`sh`, `bash`, `cmd`, `powershell`), unconstrained command-like parameters, unconstrained filesystem path parameters.
-5. **Data (`SEC-DATA-*`)** — Secrets in server instructions, resource metadata, stderr logs, or observed tool test outputs; verbose stack traces or host paths in error responses.
+1. **Configuration (`SEC-CFG-001` – `SEC-CFG-005`)** — Hardcoded credentials/API keys, full host `inheritEnv` leakage, private-network SSRF overrides, credentials passed via CLI arguments (visible in process tables), excessive timeouts (>120s).
+2. **Tool (`SEC-TOOL-001` – `SEC-TOOL-007`)** — Destructive tool annotations/heuristics, prompt-injection / tool-poisoning phrases & XML tags in descriptions, command/filesystem mutation surface, unconstrained schemas, open-world/external network tool surface, duplicate tool shadowing & hidden/bidi Unicode control characters, and combined sensitive-read + external-egress exfiltration surface.
+3. **Transport (`SEC-TRN-001` – `SEC-TRN-005`)** — Unencrypted remote HTTP, missing remote authentication headers, disabled TLS verification (`NODE_TLS_REJECT_UNAUTHORIZED=0`), IP literal endpoints, local Streamable HTTP Origin/Host validation advisory, weak Basic Auth schemes, and unsupported MCP protocol versions.
+4. **Execution (`SEC-EXEC-001` – `SEC-EXEC-005`)** — Shell interpreters used as STDIO commands (`sh`, `bash`, `cmd`, `powershell`), unconstrained command-like parameters, unconstrained filesystem path parameters, raw SQL/database query parameters, and unconstrained URL/SSRF parameters.
+5. **Data (`SEC-DATA-001` – `SEC-DATA-004`)** — Secrets in server instructions, resource metadata, stderr logs, or observed tool test outputs; verbose stack traces or host paths in error responses; sensitive resource URIs (`.env`, `/etc/passwd`, `~/.ssh`) & suspicious prompt metadata; PII patterns (SSN, payment cards) in observed outputs.
+6. **Offline Static Local Project Scan (`SEC-STATIC-001` – `SEC-STATIC-006`)** — Scans local MCP project source files and `.cursor/mcp.json` / `mcp.json` without starting a server (hardcoded secrets, `exec`/`shell: true`, `eval`/`new Function`, TLS bypass, `console.log()` in STDIO servers corrupting JSON-RPC stdout, and SQL template interpolation).
 
 ## Findings Model
 

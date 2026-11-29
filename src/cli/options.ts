@@ -1,6 +1,8 @@
 import {
   findDefaultConfigFile,
   loadConfigFile,
+  loadMcpClientConfigFile,
+  resolveServerFromMcpClientConfig,
   serverConfigToTransport,
 } from '../configuration/index.js';
 import type {
@@ -22,6 +24,8 @@ export const EXIT_CODES = {
 
 export interface GlobalCliOptions {
   config?: string;
+  mcpConfig?: string;
+  server?: string;
   format?: string;
   output?: string;
   verbose?: boolean;
@@ -38,6 +42,8 @@ export interface GlobalCliOptions {
   url?: string;
   header?: string[];
   allowPrivateNetwork?: boolean;
+  module?: string;
+  export?: string;
 }
 
 export interface ResolvedTargetContext {
@@ -51,8 +57,12 @@ export interface ResolvedTargetContext {
 
 const VALID_FORMATS = new Set<ReportFormat>(['terminal', 'json', 'markdown', 'html', 'sarif']);
 const VALID_SEVERITIES = new Set<SecuritySeverity>(['critical', 'high', 'medium', 'low', 'info']);
+const VALID_TRANSPORTS = new Set<TransportType>(['stdio', 'http', 'in-memory']);
 
-export const parseKeyValuePairs = (entries: readonly string[] | undefined, separator: string): Record<string, string> => {
+export const parseKeyValuePairs = (
+  entries: readonly string[] | undefined,
+  separator: string,
+): Record<string, string> => {
   const result: Record<string, string> = {};
   if (!entries) return result;
   for (const entry of entries) {
@@ -80,7 +90,9 @@ export const parsePositiveIntOption = (
   if (raw === undefined) return fallback;
   const parsed = Number.parseInt(raw, 10);
   if (!Number.isFinite(parsed) || parsed <= 0) {
-    throw new ConfigurationError(`Option ${flagName} must be a positive integer (received "${raw}").`);
+    throw new ConfigurationError(
+      `Option ${flagName} must be a positive integer (received "${raw}").`,
+    );
   }
   return parsed;
 };
@@ -123,7 +135,9 @@ export const parseJsonObjectOption = (
     return parsed as Record<string, unknown>;
   } catch (error) {
     if (error instanceof ConfigurationError) throw error;
-    throw new ConfigurationError(`Failed to parse JSON for ${flagName}: ${(error as Error).message}`);
+    throw new ConfigurationError(
+      `Failed to parse JSON for ${flagName}: ${(error as Error).message}`,
+    );
   }
 };
 
@@ -135,23 +149,56 @@ export const resolveTargetContext = async (
   const format = parseReportFormat(options);
   const color = options.color !== false && !process.env.NO_COLOR && format === 'terminal';
 
-  // Priority 1: Explicit CLI transport flags
-  if (options.transport || options.command || options.url) {
-    const transportType: TransportType = options.transport
-      ? (options.transport.toLowerCase() as TransportType)
+  // Priority 1: Standard MCP client config (.cursor/mcp.json, claude_desktop_config.json)
+  if (options.mcpConfig) {
+    const timeoutMs = parsePositiveIntOption(options.timeout, '--timeout', 15_000);
+    const loaded = await loadMcpClientConfigFile(options.mcpConfig);
+    const resolved = resolveServerFromMcpClientConfig(loaded, options.server, timeoutMs);
+    return {
+      transport: resolved.transport,
+      rawConfig: loaded.raw,
+      timeoutMs,
+      format,
+      color,
+    };
+  }
+
+  // Priority 2: Explicit CLI transport flags
+  if (options.transport || options.command || options.url || options.module) {
+    const inferredType: TransportType = options.module
+      ? 'in-memory'
       : options.url
         ? 'http'
         : 'stdio';
+    const rawTransport = (options.transport ?? inferredType).toLowerCase() as TransportType;
 
-    if (transportType !== 'stdio' && transportType !== 'http') {
+    if (!VALID_TRANSPORTS.has(rawTransport)) {
       throw new ConfigurationError(
-        `Unsupported transport "${options.transport}". Supported transports: stdio, http.`,
+        `Unsupported transport "${options.transport}". Supported transports: stdio, http, in-memory.`,
       );
     }
 
     const timeoutMs = parsePositiveIntOption(options.timeout, '--timeout', 15_000);
 
-    if (transportType === 'stdio') {
+    if (rawTransport === 'in-memory') {
+      if (!options.module) {
+        throw new ConfigurationError(
+          'In-memory CLI transport requires --module <path-to-local-server-module>.',
+        );
+      }
+      return {
+        transport: {
+          type: 'in-memory',
+          modulePath: options.module,
+          exportName: options.export,
+        },
+        timeoutMs,
+        format,
+        color,
+      };
+    }
+
+    if (rawTransport === 'stdio') {
       if (!options.command) {
         throw new ConfigurationError('STDIO transport requires --command <executable>.');
       }
@@ -198,7 +245,7 @@ export const resolveTargetContext = async (
     };
   }
 
-  // Priority 2: Explicit config path (--config or positional argument)
+  // Priority 3: Explicit config path (--config or positional argument)
   const explicitPath = options.config ?? positionalConfigPath;
   if (explicitPath) {
     const loaded = await loadConfigFile(explicitPath);
@@ -217,7 +264,7 @@ export const resolveTargetContext = async (
     };
   }
 
-  // Priority 3: Embedded server definition (e.g. inside test suite JSON)
+  // Priority 4: Embedded server definition (e.g. inside test suite JSON)
   if (fallbackServer) {
     const timeoutMs = parsePositiveIntOption(options.timeout, '--timeout', 15_000);
     return {
@@ -228,7 +275,7 @@ export const resolveTargetContext = async (
     };
   }
 
-  // Priority 4: Auto-discover default config file in CWD
+  // Priority 5: Auto-discover default config file in CWD
   const discoveredPath = await findDefaultConfigFile();
   if (discoveredPath) {
     const loaded = await loadConfigFile(discoveredPath);
@@ -248,6 +295,6 @@ export const resolveTargetContext = async (
   }
 
   throw new ConfigurationError(
-    'No MCP server target specified. Provide --config <path>, or --transport stdio --command <cmd>, or --transport http --url <url>.',
+    'No MCP server target specified. Provide --config <path>, --mcp-config <mcp.json>, --module <local-module>, --transport stdio --command <cmd>, or --transport http --url <url>.',
   );
 };

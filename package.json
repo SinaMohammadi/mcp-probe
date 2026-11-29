@@ -77,6 +77,10 @@
     "./configuration": {
       "types": "./dist/configuration/index.d.ts",
       "import": "./dist/configuration/index.js"
+    },
+    "./project": {
+      "types": "./dist/project/index.d.ts",
+      "import": "./dist/project/index.js"
     }
   },
   "files": [

@@ -17,9 +17,19 @@ export const SECRET_VALUE_PATTERNS: readonly SecretPatternDefinition[] = [
   { id: 'stripe-live-key', label: 'Stripe Live Secret Key', regex: /\bsk_live_[A-Za-z0-9]{16,}\b/g },
   { id: 'google-api-key', label: 'Google API Key', regex: /\bAIza[0-9A-Za-z_-]{35}\b/g },
   { id: 'jwt-token', label: 'JSON Web Token', regex: /\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g },
-  { id: 'private-key-pem', label: 'PEM Private Key', regex: /-----BEGIN (?:RSA |EC |DSA |OPENSSH )?PRIVATE KEY-----/g },
-  { id: 'bearer-token', label: 'Bearer Authorization Token', regex: /\bBearer\s+[A-Za-z0-9._~+/=-]{20,}\b/gi },
+  { id: 'private-key-pem', label: 'PEM Private Key', regex: /-----BEGIN (?:RSA |EC |DSA |OPENSSH )?PRIVATE KEY-----[\s\S]*?-----END (?:RSA |EC |DSA |OPENSSH )?PRIVATE KEY-----|-----BEGIN (?:RSA |EC |DSA |OPENSSH )?PRIVATE KEY-----/g },
+  { id: 'bearer-token', label: 'Bearer Authorization Token', regex: /\bBearer\s+[A-Za-z0-9._~+/=-]{8,}\b/gi },
+  { id: 'basic-auth', label: 'Basic Authorization Credentials', regex: /\bBasic\s+[A-Za-z0-9+/=]{6,}\b/gi },
 ];
+
+const GENERIC_KV_SECRET_PATTERN =
+  /((?:api[_-]?key|token|secret|password|passwd|pwd|credential|authorization|private[_-]?key|access[_-]?key|session[_-]?id|cookie|dsn|connection[_-]?string)\s*[:=]\s*)(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s,;]+)/gi;
+
+const SENSITIVE_CLI_FLAG_INLINE_PATTERN =
+  /^(--?(?:api[-_]?key|token|secret|password|passwd|pwd|auth|bearer|access[-_]?key|session[-_]?id|cookie)=)(.+)$/i;
+
+const SENSITIVE_CLI_FLAG_NAME_PATTERN =
+  /^--?(?:api[-_]?key|token|secret|password|passwd|pwd|auth|bearer|access[-_]?key|session[-_]?id|cookie)$/i;
 
 const SAFE_DEFAULT_ENV_KEYS = new Set([
   'PATH',
@@ -42,19 +52,68 @@ const SAFE_DEFAULT_ENV_KEYS = new Set([
   'TZ',
 ]);
 
-export const redactSecretValue = (value: string): string => {
-  if (value.length <= 8) {
-    return '[REDACTED]';
-  }
-  return `${value.slice(0, 4)}...${value.slice(-2)} [REDACTED]`;
-};
+/**
+ * Fully redacts a secret value without revealing any prefix or suffix characters.
+ */
+export const redactSecretValue = (_value?: string): string => '[REDACTED]';
 
 export const redactTextSecrets = (input: string): string => {
   let output = input;
   for (const pattern of SECRET_VALUE_PATTERNS) {
     output = output.replace(pattern.regex, `[REDACTED:${pattern.id}]`);
   }
+  output = output.replace(GENERIC_KV_SECRET_PATTERN, (full, prefix: string) => {
+    if (full.includes('[REDACTED')) {
+      return full;
+    }
+    return `${prefix}[REDACTED:credential]`;
+  });
   return output;
+};
+
+export const redactCliArgs = (args: readonly string[]): string[] => {
+  const sanitized: string[] = [];
+  let redactNext = false;
+
+  for (const arg of args) {
+    if (redactNext) {
+      sanitized.push('[REDACTED]');
+      redactNext = false;
+      continue;
+    }
+
+    const inlineMatch = SENSITIVE_CLI_FLAG_INLINE_PATTERN.exec(arg);
+    if (inlineMatch) {
+      sanitized.push(`${inlineMatch[1]}[REDACTED]`);
+      continue;
+    }
+
+    if (SENSITIVE_CLI_FLAG_NAME_PATTERN.test(arg)) {
+      sanitized.push(arg);
+      redactNext = true;
+      continue;
+    }
+
+    sanitized.push(redactTextSecrets(arg));
+  }
+
+  return sanitized;
+};
+
+export const redactUrlSecrets = (rawUrl: string): string => {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.username) parsed.username = '[REDACTED]';
+    if (parsed.password) parsed.password = '[REDACTED]';
+    for (const [key, value] of parsed.searchParams.entries()) {
+      if (SENSITIVE_KEY_PATTERN.test(key) || detectSecretsInText(value).length > 0) {
+        parsed.searchParams.set(key, '[REDACTED]');
+      }
+    }
+    return parsed.toString();
+  } catch {
+    return redactTextSecrets(rawUrl);
+  }
 };
 
 export const redactRecord = (record: Record<string, string>): Record<string, string> => {
@@ -67,6 +126,43 @@ export const redactRecord = (record: Record<string, string>): Record<string, str
     }
   }
   return sanitized;
+};
+
+/**
+ * Recursively redacts secrets from strings and sensitive-key string properties across any JSON-like value.
+ */
+export const redactDeep = <T>(value: T): T => {
+  const seen = new WeakSet();
+
+  const walk = (node: unknown, keyName?: string): unknown => {
+    if (typeof node === 'string') {
+      if (keyName && SENSITIVE_KEY_PATTERN.test(keyName) && node.length > 0 && !node.startsWith('[REDACTED')) {
+        return '[REDACTED]';
+      }
+      return redactTextSecrets(node);
+    }
+
+    if (node === null || typeof node !== 'object') {
+      return node;
+    }
+
+    if (seen.has(node)) {
+      return '[Circular]';
+    }
+    seen.add(node);
+
+    if (Array.isArray(node)) {
+      return node.map((item) => walk(item));
+    }
+
+    const output: Record<string, unknown> = {};
+    for (const [key, val] of Object.entries(node)) {
+      output[key] = walk(val, key);
+    }
+    return output;
+  };
+
+  return walk(value) as T;
 };
 
 export const buildSafeChildEnv = (
