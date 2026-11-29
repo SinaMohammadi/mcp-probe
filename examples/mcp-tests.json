@@ -1,0 +1,32 @@
+{
+  "name": "Weather MCP Server Regression Suite",
+  "safeMode": true,
+  "defaultTimeoutMs": 10000,
+  "tests": [
+    {
+      "id": "get-weather-london",
+      "name": "Returns London weather in Celsius",
+      "tool": "get_weather",
+      "input": {
+        "city": "London",
+        "unit": "celsius"
+      },
+      "expect": {
+        "success": true,
+        "containsText": "London",
+        "maxDurationMs": 1000,
+        "validateOutputSchema": true
+      }
+    },
+    {
+      "id": "get-weather-missing-city",
+      "name": "Rejects missing required city input",
+      "tool": "get_weather",
+      "input": {},
+      "expect": {
+        "success": false,
+        "isError": true
+      }
+    }
+  ]
+}

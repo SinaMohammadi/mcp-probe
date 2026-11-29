@@ -1,0 +1,36 @@
+{
+  "name": "Healthy Server Sample Suite",
+  "safeMode": true,
+  "tests": [
+    {
+      "id": "weather-london",
+      "name": "Weather lookup for London",
+      "tool": "get_weather",
+      "input": {
+        "city": "London",
+        "unit": "celsius"
+      },
+      "expect": {
+        "success": true,
+        "containsText": "London",
+        "structuredContentMatches": {
+          "city": "London",
+          "unit": "celsius"
+        },
+        "validateOutputSchema": true
+      }
+    },
+    {
+      "id": "echo-hello",
+      "name": "Echo basic message",
+      "tool": "echo",
+      "input": {
+        "message": "hello mcp-probe"
+      },
+      "expect": {
+        "success": true,
+        "containsText": "echo: hello mcp-probe"
+      }
+    }
+  ]
+}

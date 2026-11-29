@@ -1,0 +1,12 @@
+src/
+tests/
+docs/
+examples/
+.github/
+.changeset/
+coverage/
+*.config.ts
+*.config.js
+.prettierrc.json
+tsconfig.json
+*.tgz

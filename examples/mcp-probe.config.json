@@ -1,0 +1,23 @@
+{
+  "server": {
+    "transport": "stdio",
+    "command": "node",
+    "args": ["./server.js"]
+  },
+  "inspection": {
+    "discoverTools": true,
+    "discoverResources": true,
+    "discoverPrompts": true,
+    "validateSchemas": true
+  },
+  "security": {
+    "enabled": true,
+    "severityThreshold": "medium",
+    "failOnSeverity": "high"
+  },
+  "performance": {
+    "enabled": true,
+    "timeout": 10000,
+    "iterations": 25
+  }
+}
