@@ -1,12 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import {
   classifyEndpointUrl,
+  createGuardedFetch,
   isLocalhostHostname,
   isPrivateIpv4,
   isPrivateIpv6,
   validateRemoteEndpoint,
 } from '../../src/utils/network.js';
 import { SecurityPolicyError } from '../../src/utils/errors.js';
+
+const fetchInputUrl = (input: Parameters<typeof fetch>[0]): string => {
+  if (typeof input === 'string') return input;
+  if (input instanceof URL) return input.toString();
+  return input.url;
+};
 
 describe('network endpoint validation & SSRF protection', () => {
   it('identifies private IPv4 ranges accurately', () => {
@@ -72,5 +79,57 @@ describe('network endpoint validation & SSRF protection', () => {
       allowInsecureHttp: false,
     });
     expect(ok.isHttps).toBe(true);
+  });
+
+  it('refuses a redirect to a metadata address before another request is made', async () => {
+    const calls: string[] = [];
+    const fetchImpl: typeof fetch = async (input, init) => {
+      calls.push(fetchInputUrl(input));
+      expect(init?.redirect).toBe('manual');
+      return new Response(null, {
+        status: 302,
+        headers: { location: 'http://169.254.169.254/latest/meta-data' },
+      });
+    };
+
+    const guarded = createGuardedFetch({
+      fetchImpl,
+      resolveHost: async () => ['8.8.8.8'],
+    });
+
+    await expect(guarded('https://mcp.example.com/mcp')).rejects.toBeInstanceOf(SecurityPolicyError);
+    expect(calls).toEqual(['https://mcp.example.com/mcp']);
+  });
+
+  it('does not connect when a public hostname resolves to a private address', async () => {
+    const fetchImpl: typeof fetch = async () => {
+      throw new Error('fetch should not be called');
+    };
+
+    const guarded = createGuardedFetch({
+      fetchImpl,
+      resolveHost: async () => ['169.254.169.254'],
+    });
+
+    await expect(guarded('https://mcp.example.com/mcp')).rejects.toBeInstanceOf(SecurityPolicyError);
+  });
+
+  it('allows an already-approved localhost endpoint without a DNS lookup', async () => {
+    const calls: string[] = [];
+    const fetchImpl: typeof fetch = async (input) => {
+      calls.push(fetchInputUrl(input));
+      return new Response('ok', { status: 200 });
+    };
+
+    const guarded = createGuardedFetch({
+      fetchImpl,
+      resolveHost: async () => {
+        throw new Error('localhost must not be resolved');
+      },
+    });
+
+    const response = await guarded('http://127.0.0.1/mcp');
+    expect(response.status).toBe(200);
+    expect(calls).toEqual(['http://127.0.0.1/mcp']);
   });
 });

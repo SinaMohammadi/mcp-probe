@@ -96,10 +96,13 @@ export {
 } from './utils/errors.js';
 export {
   classifyEndpointUrl,
+  createGuardedFetch,
   isLocalhostHostname,
   isPrivateIpv4,
   isPrivateIpv6,
   validateRemoteEndpoint,
+  type GuardedFetchOptions,
+  type HostAddressResolver,
 } from './utils/network.js';
 export {
   buildSafeChildEnv,

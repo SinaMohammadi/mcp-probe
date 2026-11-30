@@ -12,7 +12,7 @@ import {
   SecurityPolicyError,
   getErrorMessage,
 } from '../utils/errors.js';
-import { redactTextSecrets } from '../utils/redact.js';
+import { redactDeep, redactTextSecrets } from '../utils/redact.js';
 import { PACKAGE_NAME, PACKAGE_VERSION } from '../utils/version.js';
 import {
   EXIT_CODES,
@@ -637,7 +637,7 @@ export const createCliProgram = (): Command => {
           spinner.stop();
 
           if (format === 'json' && !options.output) {
-            writeStdout(JSON.stringify(scan, null, 2));
+            writeStdout(JSON.stringify(redactDeep(scan), null, 2));
           } else {
             const report = scanner.toProbeReport(scan);
             await emitReport(report, options, color, format);

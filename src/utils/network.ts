@@ -1,3 +1,4 @@
+import { lookup } from 'node:dns/promises';
 import net from 'node:net';
 import { SecurityPolicyError } from './errors.js';
 
@@ -161,4 +162,97 @@ export const validateRemoteEndpoint = (
   }
 
   return classification;
+};
+
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+
+export type HostAddressResolver = (hostname: string) => Promise<readonly string[]>;
+
+const ipProbeUrl = (address: string): string =>
+  address.includes(':') ? `http://[${address}]/` : `http://${address}/`;
+
+const defaultResolveHost: HostAddressResolver = async (hostname) => {
+  try {
+    const records = await lookup(hostname, { all: true, order: 'verbatim' });
+    return records.map((record) => record.address);
+  } catch {
+    return [];
+  }
+};
+
+/**
+ * Rejects a public hostname that resolves to loopback, private, link-local, or cloud-metadata addresses.
+ * Localhost names and IP literals are already decided by validateRemoteEndpoint.
+ */
+export const assertHostnameResolvesToAllowedAddresses = async (
+  hostname: string,
+  options: EndpointValidationOptions = {},
+  resolveHost: HostAddressResolver = defaultResolveHost,
+): Promise<void> => {
+  const addresses = await resolveHost(hostname);
+  for (const address of addresses) {
+    validateRemoteEndpoint(ipProbeUrl(address), {
+      allowLocalhost: false,
+      allowPrivateNetwork: options.allowPrivateNetwork ?? false,
+      allowInsecureHttp: true,
+    });
+  }
+};
+
+const requestUrlOf = (input: Parameters<typeof fetch>[0]): string => {
+  if (typeof input === 'string') return input;
+  if (input instanceof URL) return input.toString();
+  return input.url;
+};
+
+export interface GuardedFetchOptions extends EndpointValidationOptions {
+  fetchImpl?: typeof fetch;
+  resolveHost?: HostAddressResolver;
+}
+
+/**
+ * Fetch wrapper that re-checks every request URL and redirect target against the SSRF policy.
+ * Redirects are not followed by the underlying fetch; a blocked Location throws before another hop.
+ */
+export const createGuardedFetch = (options: GuardedFetchOptions = {}): typeof fetch => {
+  const fetchImpl = options.fetchImpl ?? fetch;
+  const resolveHost = options.resolveHost ?? defaultResolveHost;
+  const policy: EndpointValidationOptions = {
+    allowLocalhost: options.allowLocalhost,
+    allowPrivateNetwork: options.allowPrivateNetwork,
+    allowInsecureHttp: options.allowInsecureHttp,
+  };
+  const dnsChecks = new Map<string, Promise<void>>();
+
+  const assertRequestAllowed = async (rawUrl: string): Promise<void> => {
+    const classification = validateRemoteEndpoint(rawUrl, policy);
+    if (classification.isIpLiteral || classification.isLocalhost) return;
+
+    let pending = dnsChecks.get(classification.hostname);
+    if (!pending) {
+      pending = assertHostnameResolvesToAllowedAddresses(classification.hostname, policy, resolveHost);
+      dnsChecks.set(classification.hostname, pending);
+    }
+    await pending;
+  };
+
+  return async (input, init) => {
+    const url = requestUrlOf(input);
+    await assertRequestAllowed(url);
+
+    const response = await fetchImpl(input, { ...init, redirect: 'manual' });
+    if (!REDIRECT_STATUSES.has(response.status)) return response;
+
+    const location = response.headers.get('location');
+    if (!location) return response;
+
+    try {
+      await assertRequestAllowed(new URL(location, url).toString());
+    } catch (error) {
+      await response.body?.cancel().catch(() => undefined);
+      throw error;
+    }
+
+    return response;
+  };
 };

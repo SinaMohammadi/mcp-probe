@@ -17,13 +17,13 @@
     "diagnostics",
     "sarif"
   ],
-  "homepage": "https://github.com/mcp-probe/mcp-probe#readme",
+  "homepage": "https://github.com/SinaMohammadi/mcp-probe#readme",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/mcp-probe/mcp-probe.git"
+    "url": "git+https://github.com/SinaMohammadi/mcp-probe.git"
   },
   "bugs": {
-    "url": "https://github.com/mcp-probe/mcp-probe/issues"
+    "url": "https://github.com/SinaMohammadi/mcp-probe/issues"
   },
   "engines": {
     "node": ">=20.0.0"
@@ -85,9 +85,20 @@
   },
   "files": [
     "dist",
+    "docs/installation.md",
+    "docs/quick-start.md",
+    "docs/cli-reference.md",
+    "docs/api-reference.md",
+    "docs/configuration.md",
+    "docs/security.md",
+    "docs/testing.md",
+    "docs/performance.md",
+    "docs/ci-cd.md",
+    "docs/troubleshooting.md",
     "README.md",
     "LICENSE",
-    "CHANGELOG.md"
+    "CHANGELOG.md",
+    "SECURITY.md"
   ],
   "sideEffects": false,
   "scripts": {
@@ -105,8 +116,9 @@
     "test:coverage": "vitest run --coverage",
     "changeset": "changeset",
     "version-packages": "changeset version",
-    "release": "npm run build && changeset publish",
-    "prepublishOnly": "npm run typecheck && npm run lint && npm run test && npm run build"
+    "release:check": "pnpm run typecheck && pnpm run lint && pnpm run test && pnpm run build",
+    "release": "pnpm publish --access public --no-provenance",
+    "prepublishOnly": "pnpm run release:check"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.27.0",
@@ -127,7 +139,6 @@
     "vitest": "^5.1.2"
   },
   "publishConfig": {
-    "access": "public",
-    "provenance": true
+    "access": "public"
   }
 }

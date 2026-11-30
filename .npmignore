@@ -1,12 +1,26 @@
-src/
-tests/
-docs/
-examples/
+# Used instead of .gitignore when packing the npm tarball.
+# Repeat the local junk rules here so they cannot slip in.
+
+node_modules/
+coverage/
+.git/
 .github/
 .changeset/
-coverage/
-*.config.ts
-*.config.js
-.prettierrc.json
-tsconfig.json
+src/
+tests/
+examples/
+*.log
+.env
+.env.*
 *.tgz
+reports/
+tsconfig*.json
+eslint.config.js
+vitest.config.ts
+tsup.config.ts
+.prettierrc.json
+
+# Maintainer docs. They stay in the git repository and are omitted from the published package.
+docs/publishing.md
+docs/architecture.md
+CONTRIBUTING.md

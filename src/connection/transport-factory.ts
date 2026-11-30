@@ -12,7 +12,7 @@ import type {
   TransportConfig,
 } from '../types/config.js';
 import { ConfigurationError, SecurityPolicyError, getErrorMessage } from '../utils/errors.js';
-import { validateRemoteEndpoint } from '../utils/network.js';
+import { createGuardedFetch, validateRemoteEndpoint } from '../utils/network.js';
 import {
   buildSafeChildEnv,
   redactCliArgs,
@@ -81,11 +81,12 @@ export const createStdioTransport = (config: StdioTransportConfig): CreatedTrans
 };
 
 export const createHttpTransport = (config: HttpTransportConfig): CreatedTransport => {
-  const classification = validateRemoteEndpoint(config.url, {
+  const endpointPolicy = {
     allowLocalhost: config.allowLocalhost ?? true,
     allowPrivateNetwork: config.allowPrivateNetwork ?? false,
     allowInsecureHttp: config.allowInsecureHttp ?? true,
-  });
+  };
+  const classification = validateRemoteEndpoint(config.url, endpointPolicy);
 
   const requestInit: RequestInit | undefined = config.headers
     ? { headers: { ...config.headers } }
@@ -93,6 +94,8 @@ export const createHttpTransport = (config: HttpTransportConfig): CreatedTranspo
 
   const httpTransport = new StreamableHTTPClientTransport(classification.url, {
     requestInit,
+    redirectPolicy: 'same-origin',
+    fetch: createGuardedFetch(endpointPolicy),
   });
 
   return {

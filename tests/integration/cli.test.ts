@@ -1,4 +1,6 @@
 import path from 'node:path';
+import fs from 'node:fs/promises';
+import os from 'node:os';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { describe, expect, it } from 'vitest';
@@ -79,5 +81,34 @@ describe('CLI end-to-end integration', () => {
     expect(res.exitCode).toBe(0);
     const parsed = JSON.parse(res.stdout) as { health?: { status?: string } };
     expect(parsed.health?.status).toBe('healthy');
+  });
+
+  it('redacts secrets from scan --json stdout', async () => {
+    const token = 'ghp_1234567890abcdef1234567890abcdef1234';
+    const projectDir = await fs.mkdtemp(path.join(os.tmpdir(), 'mcp-probe-cli-scan-'));
+    try {
+      await fs.mkdir(path.join(projectDir, '.cursor'), { recursive: true });
+      await fs.writeFile(
+        path.join(projectDir, '.cursor', 'mcp.json'),
+        JSON.stringify({
+          mcpServers: {
+            remote: {
+              url: `https://mcp.example.com/mcp?api_key=${token}`,
+            },
+          },
+        }),
+        'utf8',
+      );
+
+      const res = await runCli(['scan', projectDir, '--json', '--quiet']);
+      expect(res.exitCode).toBe(3);
+      expect(res.stdout).not.toContain(token);
+      expect(res.stdout).toContain('[REDACTED');
+      expect(() => {
+        JSON.parse(res.stdout);
+      }).not.toThrow();
+    } finally {
+      await fs.rm(projectDir, { recursive: true, force: true });
+    }
   });
 });

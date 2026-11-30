@@ -190,7 +190,7 @@ export const buildSarifLog = (rawReport: ProbeReport): SarifLog => {
           driver: {
             name: PACKAGE_NAME,
             version: PACKAGE_VERSION,
-            informationUri: 'https://github.com/mcp-probe/mcp-probe',
+            informationUri: 'https://github.com/SinaMohammadi/mcp-probe',
             rules,
           },
         },
