@@ -4,8 +4,6 @@ Diagnostic, testing, security auditing, and performance profiling toolkit for [M
 
 `mcp-probe` is a Node.js 20+ CLI and a typed ESM library. It speaks MCP through the official `@modelcontextprotocol/sdk`. It can inspect a running server, scan a project without starting one, and fail a CI job on high-severity findings.
 
-The package is not on npm yet. The intended public name is `mcp-probe`, and the source repository is [github.com/SinaMohammadi/mcp-probe](https://github.com/SinaMohammadi/mcp-probe). Publish it from this machine with `pnpm release:check`, then `pnpm release`. The steps are in [docs/publishing.md](https://github.com/SinaMohammadi/mcp-probe/blob/main/docs/publishing.md).
-
 ## What it checks
 
 | Area | What you get |
