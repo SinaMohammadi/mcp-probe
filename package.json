@@ -1,5 +1,5 @@
 {
-  "name": "mcp-probe",
+  "name": "@sinamohammadi/mcp-probe",
   "version": "1.0.0",
   "description": "Production-grade diagnostic, testing, security auditing, and performance profiling toolkit for Model Context Protocol (MCP) servers",
   "license": "MIT",
