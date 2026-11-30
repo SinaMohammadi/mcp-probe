@@ -4,6 +4,7 @@ import os from 'node:os';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { describe, expect, it } from 'vitest';
+import { PACKAGE_VERSION } from '../../src/utils/version.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -30,7 +31,7 @@ describe('CLI end-to-end integration', () => {
   it('prints version via mcp-probe version', async () => {
     const res = await runCli(['version']);
     expect(res.exitCode).toBe(0);
-    expect(res.stdout).toContain('mcp-probe v1.0.0');
+    expect(res.stdout).toContain(`mcp-probe v${PACKAGE_VERSION}`);
   });
 
   it('runs discover --json against healthy mock server via in-memory --module', async () => {

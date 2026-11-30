@@ -1,11 +1,17 @@
 # Programmatic API Reference
 
+Install the package:
+
+```bash
+npm i @sinamoohammadi/mcp-probe
+```
+
 ## `MCPProbe`
 
 High-level facade orchestrating all engines.
 
 ```ts
-import { MCPProbe } from 'mcp-probe';
+import { MCPProbe } from '@sinamoohammadi/mcp-probe';
 
 const probe = new MCPProbe({
   transport: {
@@ -18,6 +24,23 @@ const probe = new MCPProbe({
     enabled: true,
     severityThreshold: 'medium',
     failOnSeverity: 'high',
+  },
+});
+
+const report = await probe.inspect({ includeHealth: true });
+await probe.close();
+```
+
+### In-Memory (Serverless) Local Inspection
+
+```ts
+import { MCPProbe } from '@sinamoohammadi/mcp-probe';
+import { server } from './my-mcp-server.js';
+
+const probe = new MCPProbe({
+  transport: {
+    type: 'in-memory',
+    server,
   },
 });
 
@@ -41,15 +64,16 @@ await probe.close();
 
 ## Individual Modules & Subpath Exports
 
-All engines are exported both from `mcp-probe` and tree-shakeable subpaths:
+All engines are exported both from `@sinamoohammadi/mcp-probe` and tree-shakeable subpaths:
 
-- `mcp-probe/client` — `MCPClient`
-- `mcp-probe/connection` — `ConnectionManager`, `createTransport`, `createStdioTransport`, `createHttpTransport`
-- `mcp-probe/discovery` — `DiscoveryEngine`
-- `mcp-probe/validation` — `SchemaValidator`, `validateJsonSchemaDefinition`, `validateValueAgainstJsonSchema`
-- `mcp-probe/security` — `SecurityAuditor`, `SecurityRuleRegistry`, `BUILTIN_SECURITY_RULES`
-- `mcp-probe/testing` — `MCPTestRunner`, `evaluateTestAssertions`, `isPotentiallyDestructiveTool`
-- `mcp-probe/performance` — `PerformanceProfiler`
-- `mcp-probe/health` — `HealthChecker`
-- `mcp-probe/reporting` — `ReportGenerator`, `formatTerminalReport`, `formatJsonReport`, `formatMarkdownReport`, `formatHtmlReport`, `formatSarifReport`, `buildSarifLog`
-- `mcp-probe/configuration` — `defineConfig`, `loadConfigFile`, `loadTestSuiteFile`, `validateProbeConfig`, `validateTestSuiteConfig`
+- `@sinamoohammadi/mcp-probe/client` — `MCPClient`
+- `@sinamoohammadi/mcp-probe/connection` — `ConnectionManager`, `createTransport`, `createStdioTransport`, `createHttpTransport`, `createInMemoryTransport`
+- `@sinamoohammadi/mcp-probe/discovery` — `DiscoveryEngine`
+- `@sinamoohammadi/mcp-probe/validation` — `SchemaValidator`, `validateJsonSchemaDefinition`, `validateValueAgainstJsonSchema`
+- `@sinamoohammadi/mcp-probe/security` — `SecurityAuditor`, `SecurityRuleRegistry`, `BUILTIN_SECURITY_RULES`
+- `@sinamoohammadi/mcp-probe/testing` — `MCPTestRunner`, `evaluateTestAssertions`, `isPotentiallyDestructiveTool`
+- `@sinamoohammadi/mcp-probe/performance` — `PerformanceProfiler`
+- `@sinamoohammadi/mcp-probe/health` — `HealthChecker`
+- `@sinamoohammadi/mcp-probe/project` — `LocalProjectScanner`, `scaffoldProjectConfig`
+- `@sinamoohammadi/mcp-probe/reporting` — `ReportGenerator`, `sanitizeReport`, `formatTerminalReport`, `formatJsonReport`, `formatMarkdownReport`, `formatHtmlReport`, `formatSarifReport`, `buildSarifLog`
+- `@sinamoohammadi/mcp-probe/configuration` — `defineConfig`, `loadConfigFile`, `loadMcpClientConfigFile`, `loadTestSuiteFile`, `validateProbeConfig`, `validateTestSuiteConfig`

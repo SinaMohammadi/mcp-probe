@@ -1,8 +1,20 @@
 # Quick-Start Tutorial
 
-## 1. Create a Configuration File
+## 1. Install `@sinamoohammadi/mcp-probe`
 
-Create `mcp-probe.config.json` in your project root:
+```bash
+npm i -D @sinamoohammadi/mcp-probe
+```
+
+## 2. Scaffold or Create a Configuration File
+
+Auto-detect your local MCP project:
+
+```bash
+npx @sinamoohammadi/mcp-probe init --with-tests
+```
+
+Or create `mcp-probe.config.json` manually:
 
 ```json
 {
@@ -25,26 +37,38 @@ Create `mcp-probe.config.json` in your project root:
 }
 ```
 
-## 2. Inspect Your Server
+## 3. Audit a Local MCP Project Offline (No Running Server)
 
 ```bash
-npx mcp-probe inspect
+npx @sinamoohammadi/mcp-probe scan .
 ```
 
-## 3. Validate Tool Schemas & Candidate Inputs
+Or inspect a local JS/TS server module directly in-memory without starting a server:
 
 ```bash
-npx mcp-probe validate
-npx mcp-probe validate --tool get_weather --input '{"city":"London"}'
+npx @sinamoohammadi/mcp-probe inspect --transport in-memory --module ./dist/server.js
 ```
 
-## 4. Run a Security Audit
+## 4. Inspect Your Server
 
 ```bash
-npx mcp-probe security --format sarif --output mcp-security.sarif
+npx @sinamoohammadi/mcp-probe inspect
 ```
 
-## 5. Run Explicit Tool Tests
+## 5. Validate Tool Schemas & Candidate Inputs
+
+```bash
+npx @sinamoohammadi/mcp-probe validate
+npx @sinamoohammadi/mcp-probe validate --tool get_weather --input '{"city":"London"}'
+```
+
+## 6. Run a Security & Bug Audit
+
+```bash
+npx @sinamoohammadi/mcp-probe security --format sarif --output mcp-security.sarif
+```
+
+## 7. Run Explicit Tool Tests
 
 Create `mcp-tests.json`:
 
@@ -67,11 +91,11 @@ Create `mcp-tests.json`:
 Run it:
 
 ```bash
-npx mcp-probe test ./mcp-tests.json --config ./mcp-probe.config.json
+npx @sinamoohammadi/mcp-probe test ./mcp-tests.json --config ./mcp-probe.config.json
 ```
 
-## 6. Benchmark a Tool
+## 8. Benchmark a Tool
 
 ```bash
-npx mcp-probe benchmark --tool get_weather --input '{"city":"London"}' --iterations 50
+npx @sinamoohammadi/mcp-probe benchmark --tool get_weather --input '{"city":"London"}' --iterations 50
 ```

@@ -1,9 +1,20 @@
 # Changelog
 
-All notable changes to `mcp-probe` will be documented in this file.
+All notable changes to `@sinamoohammadi/mcp-probe` will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [1.1.0] - 2026-11-30
+
+### Added
+
+- New `reliability` audit domain with 8 advanced runtime bug-detection rules (`BUG-PROTO-001`–`002`, `BUG-TOOL-001`–`004`, `BUG-RES-001`, `BUG-PROMPT-001`).
+- 8 additional offline static security and bug rules in `LocalProjectScanner` (`SEC-STATIC-007`–`010`, `BUG-STATIC-001`–`004`).
+
+### Changed
+
+- Updated all documentation, CLI hints, and examples to reference `@sinamoohammadi/mcp-probe` (`npm i @sinamoohammadi/mcp-probe`).
 
 ## [1.0.1] - 2026-11-30
 

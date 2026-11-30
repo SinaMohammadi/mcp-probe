@@ -16,7 +16,8 @@ export type SecurityDomain =
   | 'tool'
   | 'transport'
   | 'execution'
-  | 'data';
+  | 'data'
+  | 'reliability';
 
 export interface SecurityEvidence {
   source: string;

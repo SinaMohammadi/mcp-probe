@@ -104,6 +104,19 @@ const STDIO_TRANSPORT_HINT = /\b(?:StdioServerTransport|stdio_server|FastMCP)\b/
 const CONSOLE_LOG_PATTERN = /\bconsole\.log\s*\(/;
 const RAW_SQL_INTERPOLATION_PATTERN =
   /\b(?:query|execute)\s*\(\s*`[^`]*\b(?:SELECT|INSERT|UPDATE|DELETE|DROP)\b[^`]*\$\{/i;
+const INSECURE_RANDOM_SECRET_PATTERN =
+  /(?:token|secret|password|passwd|api[_-]?key|session|nonce)[^\n;]{0,60}Math\.random\s*\(|Math\.random\s*\([^\n;]{0,60}(?:token|secret|password|api[_-]?key|session|nonce)/i;
+const WILDCARD_CORS_PATTERN =
+  /(?:Access-Control-Allow-Origin['"`\s,:]+['"`]\*['"`]|\bcors\s*\(\s*\))/i;
+const FS_OP_PATTERN = /\b(?:readFile|writeFile|appendFile|unlink|rm|rmdir|mkdir|rename|copyFile)(?:Sync)?\s*\(/;
+const PATH_JOIN_PATTERN = /\bpath\.join\s*\(/;
+const PATH_CONTAINMENT_GUARD_PATTERN = /\b(?:path\.resolve|realpath|startsWith\s*\()/;
+const EMPTY_CATCH_PATTERN = /\bcatch\s*(?:\([^)]*\))?\s*\{\s*\}/;
+const SYNC_FS_IN_HANDLER_PATTERN = /\b(?:readFileSync|writeFileSync|readdirSync|statSync|unlinkSync|rmSync)\s*\(/;
+const MCP_HANDLER_HINT = /\b(?:setRequestHandler|registerTool|\.tool\s*\(|CallToolRequestSchema)\b/;
+const WILDCARD_LISTEN_PATTERN = /\.listen\s*\([^)]*['"`]0\.0\.0\.0['"`]/;
+const FETCH_CALL_PATTERN = /\bfetch\s*\(\s*([^)]*)\)/;
+const PROTOTYPE_POLLUTION_PATTERN = /\b(?:__proto__|constructor\s*\[\s*['"`]prototype['"`]\s*\])|Object\.assign\s*\(\s*\{\s*\}\s*,\s*(?:req\.body|args|params|input)\b/;
 
 const fileExists = async (targetPath: string): Promise<boolean> => {
   try {
@@ -416,6 +429,217 @@ export class LocalProjectScanner {
           target: `${relPath}:${line}`,
         });
       }
+
+      // SEC-STATIC-007: Prototype pollution / unsafe merge
+      const protoMatch = PROTOTYPE_POLLUTION_PATTERN.exec(content);
+      if (protoMatch) {
+        const line = findLineNumber(content, protoMatch.index);
+        findings.push({
+          id: `SEC-STATIC-007:${relPath}:${line}`,
+          ruleId: 'SEC-STATIC-007',
+          title: `Potential prototype pollution / unvalidated object merge in "${relPath}"`,
+          domain: 'execution',
+          severity: 'medium',
+          confidence: 'low',
+          classification: 'suspicious_pattern',
+          description: `Detected direct object merge of raw input or prototype property access at ${relPath}:${line}.`,
+          evidence: [
+            {
+              source: 'static-scan',
+              location: `${relPath}:${line}`,
+              snippet: protoMatch[0].slice(0, 120),
+              detail: 'Unsafe object merge or prototype reference detected.',
+            },
+          ],
+          remediation: 'Validate inputs with Zod/JSON Schema and copy only allowlisted properties into clean objects (Object.create(null)).',
+          target: `${relPath}:${line}`,
+        });
+      }
+
+      // SEC-STATIC-008: Insecure Math.random() for secrets/tokens/sessions
+      const randMatch = INSECURE_RANDOM_SECRET_PATTERN.exec(content);
+      if (randMatch) {
+        const line = findLineNumber(content, randMatch.index);
+        findings.push({
+          id: `SEC-STATIC-008:${relPath}:${line}`,
+          ruleId: 'SEC-STATIC-008',
+          title: `Insecure Math.random() used in credential/session logic in "${relPath}"`,
+          domain: 'data',
+          severity: 'high',
+          confidence: 'medium',
+          classification: 'suspicious_pattern',
+          description: `Detected Math.random() near token/secret/session generation at ${relPath}:${line}. Math.random() is predictable and not cryptographically secure.`,
+          evidence: [
+            {
+              source: 'static-scan',
+              location: `${relPath}:${line}`,
+              snippet: randMatch[0].slice(0, 120),
+              detail: 'Predictable PRNG used in security-sensitive context.',
+            },
+          ],
+          remediation: 'Use node:crypto randomBytes() or randomUUID() for tokens, session IDs, nonces, and secrets.',
+          target: `${relPath}:${line}`,
+        });
+      }
+
+      // SEC-STATIC-009: Unrestricted CORS wildcard in HTTP MCP server
+      const corsMatch = WILDCARD_CORS_PATTERN.exec(content);
+      if (corsMatch) {
+        const line = findLineNumber(content, corsMatch.index);
+        findings.push({
+          id: `SEC-STATIC-009:${relPath}:${line}`,
+          ruleId: 'SEC-STATIC-009',
+          title: `Unrestricted CORS wildcard detected in "${relPath}"`,
+          domain: 'transport',
+          severity: 'high',
+          confidence: 'medium',
+          classification: 'configuration_warning',
+          description: `Permissive CORS ("*" or default cors()) at ${relPath}:${line} allows arbitrary browser origins to call your HTTP MCP server.`,
+          evidence: [
+            {
+              source: 'static-scan',
+              location: `${relPath}:${line}`,
+              snippet: corsMatch[0],
+              detail: 'Wildcard or unrestricted CORS configuration detected.',
+            },
+          ],
+          remediation: 'Restrict CORS to an explicit Origin allowlist and validate Host/Origin headers per MCP Streamable HTTP security guidelines.',
+          target: `${relPath}:${line}`,
+        });
+      }
+
+      // SEC-STATIC-010: Filesystem ops using path.join without containment guard
+      const fsOpMatch = FS_OP_PATTERN.exec(content);
+      if (fsOpMatch && PATH_JOIN_PATTERN.test(content) && !PATH_CONTAINMENT_GUARD_PATTERN.test(content)) {
+        const line = findLineNumber(content, fsOpMatch.index);
+        findings.push({
+          id: `SEC-STATIC-010:${relPath}:${line}`,
+          ruleId: 'SEC-STATIC-010',
+          title: `Filesystem operation with path.join() lacks visible root containment check in "${relPath}"`,
+          domain: 'execution',
+          severity: 'medium',
+          confidence: 'low',
+          classification: 'suspicious_pattern',
+          description: `File "${relPath}" performs filesystem I/O with path.join() without a path.resolve()/realpath + startsWith() base-directory check, which may permit "../" path traversal.`,
+          evidence: [
+            {
+              source: 'static-scan',
+              location: `${relPath}:${line}`,
+              snippet: fsOpMatch[0],
+              detail: 'fs operation + path.join() found with no path.resolve/realpath containment guard in file.',
+            },
+          ],
+          remediation: 'Canonicalize target paths with path.resolve/fs.realpath and assert they start with the allowed root directory + path.sep.',
+          falsePositiveNotes: 'Containment checks may live in a helper module imported by this file.',
+          target: `${relPath}:${line}`,
+        });
+      }
+
+      // BUG-STATIC-001: Empty catch blocks silently swallowing errors
+      const emptyCatchMatch = EMPTY_CATCH_PATTERN.exec(content);
+      if (emptyCatchMatch) {
+        const line = findLineNumber(content, emptyCatchMatch.index);
+        findings.push({
+          id: `BUG-STATIC-001:${relPath}:${line}`,
+          ruleId: 'BUG-STATIC-001',
+          title: `Empty catch block silently swallows errors in "${relPath}"`,
+          domain: 'reliability',
+          severity: 'low',
+          confidence: 'high',
+          classification: 'configuration_warning',
+          description: `An empty catch block at ${relPath}:${line} hides runtime failures instead of logging to stderr or returning a structured MCP error (isError: true).`,
+          evidence: [
+            {
+              source: 'static-scan',
+              location: `${relPath}:${line}`,
+              snippet: emptyCatchMatch[0],
+              detail: 'Empty catch block detected.',
+            },
+          ],
+          remediation: 'Handle the error explicitly, log sanitized diagnostics to stderr, or return an MCP error result with isError: true.',
+          target: `${relPath}:${line}`,
+        });
+      }
+
+      // BUG-STATIC-002: Blocking synchronous fs I/O inside MCP handler file
+      if (MCP_HANDLER_HINT.test(content)) {
+        const syncFsMatch = SYNC_FS_IN_HANDLER_PATTERN.exec(content);
+        if (syncFsMatch) {
+          const line = findLineNumber(content, syncFsMatch.index);
+          findings.push({
+            id: `BUG-STATIC-002:${relPath}:${line}`,
+            ruleId: 'BUG-STATIC-002',
+            title: `Synchronous blocking filesystem call (${syncFsMatch[0].trim()}) in MCP server handler "${relPath}"`,
+            domain: 'reliability',
+            severity: 'low',
+            confidence: 'medium',
+            classification: 'configuration_warning',
+            description: `Blocking synchronous I/O at ${relPath}:${line} stalls the Node.js event loop and degrades responsiveness across concurrent MCP requests.`,
+            evidence: [
+              {
+                source: 'static-scan',
+                location: `${relPath}:${line}`,
+                snippet: syncFsMatch[0].trim(),
+                detail: 'Synchronous fs.*Sync call inside a file defining MCP handlers.',
+              },
+            ],
+            remediation: 'Use async node:fs/promises APIs (readFile, writeFile, readdir, stat) inside MCP tool/resource handlers.',
+            target: `${relPath}:${line}`,
+          });
+        }
+      }
+
+      // BUG-STATIC-003: Binding HTTP MCP server to 0.0.0.0 wildcard interface
+      const listenMatch = WILDCARD_LISTEN_PATTERN.exec(content);
+      if (listenMatch) {
+        const line = findLineNumber(content, listenMatch.index);
+        findings.push({
+          id: `BUG-STATIC-003:${relPath}:${line}`,
+          ruleId: 'BUG-STATIC-003',
+          title: `Server binds to wildcard network interface 0.0.0.0 in "${relPath}"`,
+          domain: 'transport',
+          severity: 'medium',
+          confidence: 'medium',
+          classification: 'configuration_warning',
+          description: `Binding to 0.0.0.0 at ${relPath}:${line} exposes the MCP HTTP server to every network interface on the host instead of localhost only.`,
+          evidence: [
+            {
+              source: 'static-scan',
+              location: `${relPath}:${line}`,
+              snippet: listenMatch[0].slice(0, 100),
+              detail: 'HTTP server listen() binds to 0.0.0.0.',
+            },
+          ],
+          remediation: 'Bind local MCP servers strictly to 127.0.0.1 / ::1. For remote deployments, require TLS and OAuth 2.1 / Bearer authentication.',
+          target: `${relPath}:${line}`,
+        });
+      }
+
+      // BUG-STATIC-004: Outbound fetch() without AbortSignal timeout
+      const fetchMatch = FETCH_CALL_PATTERN.exec(content);
+      if (fetchMatch && !/\bsignal\b|AbortSignal\.timeout|AbortController/.test(content)) {
+        const line = findLineNumber(content, fetchMatch.index);
+        findings.push({
+          id: `BUG-STATIC-004:${relPath}:${line}`,
+          ruleId: 'BUG-STATIC-004',
+          title: `Outbound fetch() without request timeout/AbortSignal in "${relPath}"`,
+          domain: 'reliability',
+          severity: 'low',
+          confidence: 'medium',
+          classification: 'configuration_warning',
+          description: `File "${relPath}" invokes fetch() at line ${line} without an AbortSignal timeout, risking indefinitely hung MCP tool calls if upstream APIs stall.`,
+          evidence: [
+            {
+              source: 'static-scan',
+              location: `${relPath}:${line}`,
+              snippet: fetchMatch[0].slice(0, 100),
+              detail: 'fetch() detected with no AbortSignal / AbortController timeout in file.',
+            },
+          ],
+          remediation: 'Pass { signal: AbortSignal.timeout(10_000) } (or an AbortController tied to MCP cancellation) to all outbound fetch() calls.',
+          target: `${relPath}:${line}`,
+        });
+      }
     }
 
     const projectInfo: LocalProjectInfo = {
@@ -482,6 +706,7 @@ export class LocalProjectScanner {
       transport: 0,
       execution: 0,
       data: 0,
+      reliability: 0,
     };
 
     const weights: Record<SecuritySeverity, number> = {
@@ -518,6 +743,14 @@ export class LocalProjectScanner {
         'SEC-STATIC-004',
         'SEC-STATIC-005',
         'SEC-STATIC-006',
+        'SEC-STATIC-007',
+        'SEC-STATIC-008',
+        'SEC-STATIC-009',
+        'SEC-STATIC-010',
+        'BUG-STATIC-001',
+        'BUG-STATIC-002',
+        'BUG-STATIC-003',
+        'BUG-STATIC-004',
       ],
       rulesSkipped: [],
       summary: {
@@ -542,19 +775,19 @@ export class LocalProjectScanner {
       const firstServer = firstCfg?.serverNames[0];
       if (firstCfg && firstServer) {
         commands.push(
-          `npx mcp-probe inspect --mcp-config ${firstCfg.path} --server ${firstServer}`,
+          `npx @sinamoohammadi/mcp-probe inspect --mcp-config ${firstCfg.path} --server ${firstServer}`,
         );
       }
     }
 
     if (entry) {
       if (entry.endsWith('.js') || entry.endsWith('.mjs') || entry.endsWith('.cjs')) {
-        commands.push(`npx mcp-probe inspect --transport stdio --command node --args ${entry}`);
-        commands.push(`npx mcp-probe inspect --transport in-memory --module ${entry}`);
+        commands.push(`npx @sinamoohammadi/mcp-probe inspect --transport stdio --command node --args ${entry}`);
+        commands.push(`npx @sinamoohammadi/mcp-probe inspect --transport in-memory --module ${entry}`);
       } else if (entry.endsWith('.ts') || entry.endsWith('.mts')) {
-        commands.push(`npx mcp-probe inspect --transport stdio --command node --args --import tsx ${entry}`);
+        commands.push(`npx @sinamoohammadi/mcp-probe inspect --transport stdio --command node --args --import tsx ${entry}`);
       } else if (entry.endsWith('.py')) {
-        commands.push(`npx mcp-probe inspect --transport stdio --command python --args ${entry}`);
+        commands.push(`npx @sinamoohammadi/mcp-probe inspect --transport stdio --command python --args ${entry}`);
       }
     }
 

@@ -1,6 +1,6 @@
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
-import { LocalProjectScanner, MCPProbe } from 'mcp-probe';
+import { LocalProjectScanner, MCPProbe } from '@sinamoohammadi/mcp-probe';
 
 // Example 1: Inspect a local MCP Server directly in memory — NO HTTP port and NO subprocess!
 const createMyLocalMcpServer = (): Server => {

@@ -24,13 +24,16 @@ jobs:
       - run: npm ci && npm run build
 
       - name: Validate MCP Schemas
-        run: npx mcp-probe validate ./mcp-probe.config.json --no-color
+        run: npx @sinamoohammadi/mcp-probe validate ./mcp-probe.config.json --no-color
 
       - name: Run MCP Tool Tests
-        run: npx mcp-probe test ./mcp-tests.json --config ./mcp-probe.config.json --no-color
+        run: npx @sinamoohammadi/mcp-probe test ./mcp-tests.json --config ./mcp-probe.config.json --no-color
+
+      - name: Run Offline Local Project Security & Bug Scan
+        run: npx @sinamoohammadi/mcp-probe scan . --format sarif --output mcp-static.sarif --fail-on high
 
       - name: Run MCP Security Audit (SARIF)
-        run: npx mcp-probe security ./mcp-probe.config.json --format sarif --output mcp-security.sarif --fail-on high
+        run: npx @sinamoohammadi/mcp-probe security ./mcp-probe.config.json --format sarif --output mcp-security.sarif --fail-on high
 
       - name: Upload SARIF to GitHub Code Scanning
         if: always()
@@ -46,7 +49,7 @@ mcp-security:
   image: node:22
   script:
     - npm ci && npm run build
-    - npx mcp-probe inspect ./mcp-probe.config.json --format json --output mcp-report.json --fail-on high
+    - npx @sinamoohammadi/mcp-probe inspect ./mcp-probe.config.json --format json --output mcp-report.json --fail-on high
   artifacts:
     when: always
     paths:

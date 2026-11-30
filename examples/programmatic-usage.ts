@@ -1,4 +1,4 @@
-import { MCPProbe } from 'mcp-probe';
+import { MCPProbe } from '@sinamoohammadi/mcp-probe';
 
 const run = async (): Promise<void> => {
   const probe = new MCPProbe({

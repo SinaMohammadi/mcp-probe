@@ -1,4 +1,4 @@
-import { defineConfig } from 'mcp-probe';
+import { defineConfig } from '@sinamoohammadi/mcp-probe';
 
 export default defineConfig({
   server: {

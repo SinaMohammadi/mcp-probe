@@ -22,7 +22,7 @@ const sampleReport: ProbeReport = {
         configuration_warning: 0,
         informational: 0,
       },
-      byDomain: { configuration: 0, tool: 1, transport: 0, execution: 0, data: 0 },
+      byDomain: { configuration: 0, tool: 1, transport: 0, execution: 0, data: 0, reliability: 0 },
       highestSeverity: 'high',
       exceedsThreshold: true,
       threshold: 'medium',

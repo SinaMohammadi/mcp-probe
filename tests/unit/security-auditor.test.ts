@@ -226,4 +226,114 @@ describe('SecurityAuditor rule engine', () => {
     expect(ids.has('SEC-DATA-003')).toBe(true); // sensitive .env resource + prompt override
     expect(ids.has('SEC-DATA-004')).toBe(true); // PII SSN pattern
   });
+
+  it('detects advanced runtime reliability and bug findings (BUG-PROTO, BUG-TOOL, BUG-RES, BUG-PROMPT)', () => {
+    const auditor = new SecurityAuditor();
+
+    const buggyDiscovery: DiscoveryResult = {
+      discoveredAt: new Date().toISOString(),
+      totalDurationMs: 12,
+      protocol: {
+        negotiatedVersion: '2025-03-26',
+        supportedVersions: ['2025-03-26'],
+        isSupportedVersion: true,
+        serverInfo: { name: 'buggy-srv', version: '0.0.0' },
+        clientCapabilities: {},
+      },
+      supportedFeatures: ['tools', 'resources', 'prompts'],
+      tools: {
+        status: { supported: true, attempted: true, succeeded: true, durationMs: 4 },
+        count: 2,
+        duplicateNames: [],
+        invalidCount: 1,
+        items: [
+          {
+            name: 'delete_records',
+            description: 'x'.repeat(1_600),
+            inputSchema: {
+              type: 'object',
+              properties: {
+                limit: { type: 'integer' },
+                items: { type: 'array', items: { type: 'string' } },
+              },
+              required: ['missing_field'],
+            },
+            annotations: { readOnlyHint: true, destructiveHint: true },
+            raw: { name: 'delete_records', inputSchema: { type: 'object' } },
+            issues: [],
+            isDuplicate: false,
+          },
+          {
+            name: 'write_config',
+            description: 'Writes config',
+            inputSchema: { type: 'object', properties: {} },
+            annotations: { readOnlyHint: true },
+            raw: { name: 'write_config', inputSchema: { type: 'object' } },
+            issues: [],
+            isDuplicate: false,
+          },
+        ],
+      },
+      resources: {
+        status: {
+          supported: true,
+          attempted: true,
+          succeeded: false,
+          durationMs: 3,
+          error: 'Method failed',
+        },
+        count: 2,
+        templateCount: 1,
+        items: [
+          { name: 'bad1', uri: 'not-a-valid-uri', raw: { name: 'bad1', uri: 'not-a-valid-uri' } },
+          { name: 'bad2', uri: 'not-a-valid-uri', raw: { name: 'bad2', uri: 'not-a-valid-uri' } },
+        ],
+        templates: [
+          {
+            name: 'broken-tpl',
+            uriTemplate: 'file:///items/{id',
+            raw: { name: 'broken-tpl', uriTemplate: 'file:///items/{id' },
+          },
+        ],
+      },
+      prompts: {
+        status: { supported: true, attempted: true, succeeded: true, durationMs: 2 },
+        count: 2,
+        items: [
+          {
+            name: 'dup_prompt',
+            arguments: [
+              { name: 'topic', required: true },
+              { name: 'topic', required: false },
+            ],
+            requiredArguments: ['topic'],
+            raw: { name: 'dup_prompt' },
+          },
+          {
+            name: 'dup_prompt',
+            description: 'Duplicate prompt',
+            arguments: [],
+            requiredArguments: [],
+            raw: { name: 'dup_prompt' },
+          },
+        ],
+      },
+    };
+
+    const report = auditor.audit({
+      transport: { type: 'in-memory', label: 'in-memory://buggy' },
+      discovery: buggyDiscovery,
+    });
+
+    const ids = new Set(report.findings.map((f) => f.ruleId));
+    expect(ids.has('BUG-PROTO-001')).toBe(true); // advertised resources failed
+    expect(ids.has('BUG-PROTO-002')).toBe(true); // placeholder version 0.0.0
+    expect(ids.has('BUG-TOOL-001')).toBe(true); // contradictory annotations + misleading readOnlyHint
+    expect(ids.has('BUG-TOOL-002')).toBe(true); // undefined required property
+    expect(ids.has('BUG-TOOL-003')).toBe(true); // oversized description >1500 chars
+    expect(ids.has('BUG-TOOL-004')).toBe(true); // unbounded limit & array
+    expect(ids.has('BUG-RES-001')).toBe(true); // invalid/duplicate URI & malformed template
+    expect(ids.has('BUG-PROMPT-001')).toBe(true); // duplicate prompt, duplicate arg, missing description
+    expect(report.summary.byDomain.reliability).toBeGreaterThan(0);
+  });
 });

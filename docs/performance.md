@@ -16,7 +16,7 @@
 ## Example CLI Usage
 
 ```bash
-npx mcp-probe benchmark \
+npx @sinamoohammadi/mcp-probe benchmark \
   --config ./mcp-probe.config.json \
   --tool get_weather \
   --input '{"city":"London"}' \

@@ -1,4 +1,4 @@
-import { MCPProbe, type SecurityRule } from 'mcp-probe';
+import { MCPProbe, type SecurityRule } from '@sinamoohammadi/mcp-probe';
 
 const requireReadOnlyAnnotationsRule: SecurityRule = {
   id: 'ORG-SEC-001',

@@ -1,6 +1,6 @@
 # Publish from this machine
 
-`mcp-probe` is published from your computer with pnpm. GitHub Actions does not publish it.
+`@sinamoohammadi/mcp-probe` is published from your computer with pnpm. GitHub Actions does not publish it.
 
 Two commands:
 
@@ -11,13 +11,13 @@ Two commands:
 
 `pnpm release` calls `pnpm publish`. npm runs `prepublishOnly` before upload, and that script is `pnpm run release:check`.
 
-## Before the first publish
+## Before publishing
 
-1. Commit the work you want in `1.0.0`. `dist/` is built during the check and is not committed.
-2. Recheck the name. A 404 means it is still free.
+1. Commit the work you want in the release. `dist/` is built during the check and is not committed.
+2. Check the current published version on npm:
 
 ```bash
-npm view mcp-probe name version
+npm view @sinamoohammadi/mcp-probe name version
 ```
 
 3. Log in to npm on this machine. Use an account with two-factor authentication.
@@ -34,16 +34,14 @@ pnpm release:check
 pnpm release
 ```
 
-Run `pnpm release:check` first when you want to see failures without uploading. `pnpm release` checks again, then uploads `1.0.0`.
+Run `pnpm release:check` first when you want to see failures without uploading. `pnpm release` checks again, then uploads the current version.
 
 ## After it is on npm
 
 ```bash
-npm view mcp-probe version
-pnpm dlx mcp-probe version
+npm view @sinamoohammadi/mcp-probe version
+npx @sinamoohammadi/mcp-probe version
 ```
-
-`version` should be `1.0.0`.
 
 ## The next version
 
@@ -66,6 +64,6 @@ Use a patch bump for fixes, a minor bump for new commands, and a major bump for 
 ## Do not publish if
 
 - `pnpm release:check` fails.
-- `npm view mcp-probe` shows a package you do not own.
+- `npm view @sinamoohammadi/mcp-probe` shows a package you do not own.
 - A `.env` or a report file is staged.
 - You are not logged in (`pnpm whoami` fails).

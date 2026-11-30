@@ -164,6 +164,7 @@ export class SecurityAuditor {
       transport: 0,
       execution: 0,
       data: 0,
+      reliability: 0,
     };
 
     let highestSeverity: SecuritySeverity | null = null;
